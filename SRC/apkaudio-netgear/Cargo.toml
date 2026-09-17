@@ -2,6 +2,7 @@
 name = "apkaudio-netgear"
 version = "0.2.0"
 edition.workspace = true
+workspace = "../../../APK:plugins:Build/SRC"
 
 # The bare-metal half of the Netgear switch manager. This crate is the ONLY
 # thing in the repository that authenticates to an M4350 and speaks its REST
@@ -21,7 +22,7 @@ edition.workspace = true
 # agent is additive: it grew no flag on `netgear-cli`, and it reads no
 # credential off argv.
 [dependencies]
-apkaudio-maclookup = { path = "../../../../SRC/PLUGINS/PLUGIN:protocol:MAC_LOOKUP" }
+apkaudio-maclookup = { path = "../../../APK:lib:MAC_LOOKUP/SRC" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a
 # handful of GETs does not justify pulling tokio and hyper into this workspace.
@@ -48,15 +49,15 @@ clap = { version = "4.5", features = ["derive"] }
 # NOT hand-rolled here -- that is signal 1's whole point, and it is why
 # `publish.rs` can assert its topics PARSE rather than assert they look right.
 rumqttc = "0.24"
-apkaudio-contracts = { path = "../../../../contracts/rust" }
+apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
 
 [lib]
 name = "apkaudio_netgear"
-path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear/src/lib.rs"
+path = "src/lib.rs"
 
 [[bin]]
 name = "netgear-cli"
-path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear/src/main.rs"
+path = "src/main.rs"
 
 # The bus half. A SEPARATE BINARY and not a `--daemon` flag: `netgear-cli`'s
 # subcommand names are a contract with APK:OS/netgear_switches.py's COMMANDS
@@ -64,4 +65,4 @@ path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear/src/
 # wearing the first one's name.
 [[bin]]
 name = "netgear-agent"
-path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear/src/agent.rs"
+path = "src/agent.rs"

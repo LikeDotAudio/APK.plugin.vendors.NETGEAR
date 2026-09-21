@@ -221,7 +221,7 @@ mod tests {
             .canonicalize()
             .expect("no checkout above this crate");
         let path = root.join(
-            "APK:PODS/POD:APK/APK:web:Static/SRC/APK:OS/Network/switch-bus/switch-bus.js",
+            "APK:PODS/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:OS/Network/switch-bus/switch-bus.js",
         );
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("switch-bus.js is not at {}: {e}", path.display()));

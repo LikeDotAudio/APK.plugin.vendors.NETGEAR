@@ -2,12 +2,12 @@
 name = "apkaudio-netgear"
 version = "0.2.0"
 edition.workspace = true
-workspace = "../../../APK:plugins:Build/SRC"
+workspace = "../../../../discovery/SRC"
 
 # The bare-metal half of the Netgear switch manager. This crate is the ONLY
 # thing in the repository that authenticates to an M4350 and speaks its REST
 # API; everything above it -- APK:OS/server.py's /api/netgear/* routes and the
-# Switch front end at APK:Softapps/Networking/Switch -- reaches the wire by
+# Switch front end at Softapps/Networking/Switch -- reaches the wire by
 # running this binary and reading JSON off its stdout.
 #
 # TWO BINARIES AND ONE LIBRARY, since PLAN-365.01. `netgear-cli` is the CLI
@@ -22,7 +22,7 @@ workspace = "../../../APK:plugins:Build/SRC"
 # agent is additive: it grew no flag on `netgear-cli`, and it reads no
 # credential off argv.
 [dependencies]
-apkaudio-maclookup = { path = "../../../APK:lib:MAC_LOOKUP/SRC" }
+apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a
 # handful of GETs does not justify pulling tokio and hyper into this workspace.
@@ -44,12 +44,12 @@ serde_json = "1"
 clap = { version = "4.5", features = ["derive"] }
 
 # rumqttc 0.24 and the contracts crate: signals 1 and 2 of the Generation-B
-# taxonomy in `APK:BareMetal/Cargo.toml`, which move together and which this
+# taxonomy in `BareMetal/Cargo.toml`, which move together and which this
 # crate had neither of. The topic strings and the agent-state vocabulary are
 # NOT hand-rolled here -- that is signal 1's whole point, and it is why
 # `publish.rs` can assert its topics PARSE rather than assert they look right.
 rumqttc = "0.24"
-apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
+apkaudio-contracts = { path = "../../../../BareMetal/SRC/contracts/rust" }
 
 [lib]
 name = "apkaudio_netgear"

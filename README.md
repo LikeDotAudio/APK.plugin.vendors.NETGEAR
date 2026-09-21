@@ -4,7 +4,7 @@ Netgear M4350 port, PoE and neighbour tables, one container per switch.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:plugins:Build` |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.NETGEAR.git) — crate `SRC/apkaudio-netgear`, bin `netgear-agent`; built by the shared plugin image |
 | **Profile** | `switches` |
 | **Talks to** | the broker only |

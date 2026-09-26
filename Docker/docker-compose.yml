@@ -1,7 +1,7 @@
-# APK:plugin:NETGEAR — Netgear M4350 port, PoE and neighbour tables, one container per switch.
-#     COMPOSE_PROFILES=switches docker compose -f 'APK:PODS/POD:APK_THICK/APK:plugin:NETGEAR/Docker/docker-compose.yml' up -d --build
+# plugin:NETGEAR — Netgear M4350 port, PoE and neighbour tables, one container per switch.
+#     COMPOSE_PROFILES=switches docker compose -f 'PODS/POD:THICK/plugin/plugin:NETGEAR/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
-#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'APK:PODS/POD:APK_THICK/discovery/Docker/docker-compose.yml' up -d
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
 # the base service in discovery/Docker/plugin-base.yml; this file says
 # only what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
@@ -15,7 +15,8 @@ services:
       file: "../../../discovery/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETGEAR
-    command: ["netgear-agent", "--host", "${APK_NETGEAR_HOST:-}", "--broker", "${APK_PLUGIN_BRIDGE_MQTT_HOST:-host.docker.internal}", "--broker-port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
+    command: ["netgear-agent", "--host", "${APK_NETGEAR_HOST:-}"]
+    # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.
     profiles: [switches]
     # ONE CONTAINER PER SWITCH: copy this service with its own APK_NETGEAR_HOST.
     # Its own `switches` profile rather than `vendors`, because with no host set
@@ -24,10 +25,8 @@ services:
     environment:
       NETGEAR_USERNAME: ${NETGEAR_USERNAME:-}
       NETGEAR_PASSWORD: ${NETGEAR_PASSWORD:-}
-    # Not built on apk-plugin-runner, so there is no health file to read; the
-    # base check would report it unhealthy for ever.
-    healthcheck:
-      disable: true
+    # ON apk-plugin-runner since PLAN-3316.01 step 7, so the base healthcheck
+    # (the runner's telemetry file) applies — no override.
 
 volumes:
   # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.

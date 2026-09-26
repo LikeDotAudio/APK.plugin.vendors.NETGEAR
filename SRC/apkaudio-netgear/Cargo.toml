@@ -22,6 +22,8 @@ workspace = "../../../../discovery/SRC"
 # agent is additive: it grew no flag on `netgear-cli`, and it reads no
 # credential off argv.
 [dependencies]
+# The runner every plugin container is built on (PLAN-3316.01 step 7).
+apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
 apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a

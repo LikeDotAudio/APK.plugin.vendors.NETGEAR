@@ -222,7 +222,7 @@ mod tests {
             .expect("no checkout above this crate");
         // `root` is `PODS/` (five up from this crate); the OS is its own stack
         // in the thin pod since the pod-root layout.
-        let path = root.join("POD:THIN/OS/Network/switch-bus/switch-bus.js");
+        let path = root.join("POD.THIN/OS/Network/switch-bus/switch-bus.js");
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("switch-bus.js is not at {}: {e}", path.display()));
         let map = source

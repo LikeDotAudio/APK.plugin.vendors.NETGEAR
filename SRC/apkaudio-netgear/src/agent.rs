@@ -29,9 +29,13 @@
 //!
 //! THE EXIT CODE IS ABOUT THE AGENT, NOT THE SWITCH. A switch that refuses a
 //! login is a fact this process successfully published, so it exits 0 with
-//! `reachable: false` on the bus. Only a missing credential -- the one failure
-//! where nothing useful could be said at all -- exits 1, and it does so the way
-//! `netgear-cli` does: `{"error": "..."}` on stderr.
+//! `reachable: false` on the bus. A missing credential under `--once` exits 1
+//! the way `netgear-cli` does: `{"error": "..."}` on stderr. Under the plugin
+//! runner it is a STATE, not a crash (measured 2026-10-25: an empty
+//! NETGEAR_PASSWORD made the container restart every ~60 s, and the bus said
+//! nothing): `incoming/state` = `unavailable` and `incoming/detail` says which
+//! variable to set, retained, and the agent waits — a password arrives with
+//! the next `up-stack`, which restarts the container anyway.
 //!
 //! ONE PROCESS, ONE SWITCH. The inventory is not read here. Three switches are
 //! three processes with three `--host` arguments, so an unreachable one cannot
@@ -104,6 +108,34 @@ fn credentials() -> Result<(String, String), String> {
     Ok((username, password))
 }
 
+/// No credential under the runner: say so on the bus, retained, and wait —
+/// never return, so the runner does not read a finished agent as a death.
+fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
+    let state = apkaudio_contracts::baremetal_io::module_incoming("netgear", "state").map(|(t, _)| t);
+    let detail = apkaudio_contracts::baremetal_io::module_incoming("netgear", "detail").map(|(t, _)| t);
+    if let (Ok(state), Ok(detail)) = (state, detail) {
+        let mut options = MqttOptions::new(format!("apkaudio-netgear-credentials-{}", std::process::id()), broker, broker_port);
+        options.set_keep_alive(Duration::from_secs(30));
+        if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
+            options.set_credentials(user, secret);
+        }
+        options.set_last_will(LastWill::new(&state, "unavailable", QoS::AtLeastOnce, true));
+        let (client, mut connection) = Client::new(options, 8);
+        let text = format!("{why} — set it in the environment the stack is brought up from, then up-stack this plugin");
+        let _ = client.publish(&detail, QoS::AtLeastOnce, true, text);
+        let _ = client.publish(&state, QoS::AtLeastOnce, true, "unavailable");
+        // the connection must be driven for anything to leave; a broker that is away is retried
+        for event in connection.iter() {
+            if event.is_err() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -142,7 +174,10 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         Ok(pair) => pair,
         Err(why) => {
             eprintln!("{}", serde_json::json!({ "error": why }));
-            std::process::exit(1);
+            if cli.once {
+                std::process::exit(1);
+            }
+            say_unavailable(broker, broker_port, &why);
         }
     };
 

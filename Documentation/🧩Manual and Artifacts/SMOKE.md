@@ -4,7 +4,7 @@ Is `PLUGIN.NETGEAR` deployed? Written by `.apk.scripts/smoke.py` from the module
 
 ← [Wiki home](../README.md)
 
-**✅ PASS** — 2/2 checks, since 2026-10-30 12:50 EDT
+**✅ PASS** — 2/2 checks, since 2026-10-30 12:51 EDT
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
@@ -13,4 +13,4 @@ Is `PLUGIN.NETGEAR` deployed? Written by `.apk.scripts/smoke.py` from the module
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR`
 
-<!-- smoke:sig 008bb9b71cde since 2026-10-30 12:50 EDT -->
+<!-- smoke:sig 706329f73717 since 2026-10-30 12:51 EDT -->

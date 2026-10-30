@@ -108,7 +108,7 @@ fn credentials() -> Result<(String, String), String> {
     Ok((username, password))
 }
 
-/// No credential under the runner: say so on the bus, retained, and wait —
+/// No credential, or no switch, under the runner: say so on the bus, retained, and wait —
 /// never return, so the runner does not read a finished agent as a death.
 fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
     let state = apkaudio_contracts::baremetal_io::module_incoming("netgear", "state").map(|(t, _)| t);
@@ -169,6 +169,20 @@ fn main() {
 }
 
 fn run(cli: Cli, broker: &str, broker_port: u16) {
+    // NO SWITCH, NO POLL. Compose passes `--host "${APK_NETGEAR_HOST:-}"`, so a
+    // node that took the `switches` role without naming a switch hands us an
+    // empty host. Polling "" would publish `Device/_/state reachable:false`
+    // every interval -- a switch that does not exist, reported as down. It is
+    // refused like a missing password: said once on the module's own state,
+    // and the process waits rather than returning into a restart loop.
+    if cli.host.trim().is_empty() {
+        let why = "no switch to watch: --host is empty (set APK_NETGEAR_HOST)".to_string();
+        eprintln!("{}", serde_json::json!({ "error": why }));
+        if cli.once {
+            std::process::exit(1);
+        }
+        say_unavailable(broker, broker_port, &why);
+    }
 
     let (username, password) = match credentials() {
         Ok(pair) => pair,

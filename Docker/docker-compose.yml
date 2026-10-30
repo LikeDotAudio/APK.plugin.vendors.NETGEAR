@@ -19,6 +19,12 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-bridge
     container_name: Plugin-NETGEAR
+    # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
+    # these with docker inspect, so its purpose and endpoint panes keep no list.
+    labels:
+      audio.apk.purpose: "Netgear M4350 switch tables"
+      audio.apk.purpose.what: "netgear-agent for one switch (APK_NETGEAR_HOST), reading its port, PoE and neighbour tables with NETGEAR_USERNAME / NETGEAR_PASSWORD and publishing them. One container per switch; it exits if the password is empty."
+      audio.apk.purpose.why: "It shows which device is on which switch port and what PoE it draws. Meant to replace the poll APK:OS/netgear_switches.py still does inside the web server."
     command: ["netgear-agent", "--host", "${APK_NETGEAR_HOST:-}"]
     # No --broker: the runner dials MQTT_HOST/MQTT_PORT from plugin-base.yml.
     profiles: [switches]

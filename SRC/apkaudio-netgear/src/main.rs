@@ -2,17 +2,20 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `netgear-cli` — one question to one Netgear M4350, answered as JSON on stdout.
 //!
-//! This binary is the wire. APK:OS/server.py's `/api/netgear/*` routes run it as
-//! a subprocess and hand what comes back to the Switch front end unchanged, so
-//! the SUBCOMMAND NAMES AND FLAG SPELLINGS BELOW ARE A PUBLIC CONTRACT: renaming
-//! `port-status` or `-H` breaks a route in another language that no compiler
-//! here will check. `COMMANDS` in APK:OS/netgear_switches.py is the allow-list
-//! that mirrors this enum, and `run_cli()` there builds the argv.
+//! This binary is the wire for WRITES. Since PLAN-3316.01 step 6.5 the reads
+//! behind WEB.OsApi's `/api/netgear/*` routes come off the bus, from
+//! `netgear-agent`'s retained leaves composed into what this CLI would have
+//! printed (`netgear_switches.py`, `COMMAND_LEAVES`); the one call still made
+//! as a subprocess is `set`, through `run_cli()` there, logged and
+//! human-confirmed. The SUBCOMMAND NAMES AND FLAG SPELLINGS BELOW ARE STILL A
+//! PUBLIC CONTRACT: `COMMANDS` there mirrors this enum, `set`'s argv is built
+//! in another language no compiler here checks, and the read subcommands'
+//! output shapes are what that composition reproduces.
 //!
 //! The output contract is equally load-bearing:
 //!   success -> pretty JSON on **stdout**, exit 0
 //!   failure -> `{"error": "..."}` on **stderr**, exit 1
-//! server.py reads stdout on 0 and parses stderr as JSON on non-zero. A
+//! server.py (for `set`) reads stdout on 0 and parses stderr as JSON on non-zero. A
 //! diagnostic printed to stdout would be handed to the browser as switch data.
 //!
 //! What this does NOT do: cache, retry, discover switches, or hold credentials.

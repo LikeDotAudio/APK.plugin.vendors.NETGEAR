@@ -15,8 +15,9 @@
 //! A `#[path]`-included module would have compiled the same source twice and
 //! given the tests nowhere to live; this gives both one.
 //!
-//! The CLI's subcommand surface is a public contract with
-//! `APK:OS/netgear_switches.py`. Nothing here may move it.
+//! The CLI's subcommand surface is a public contract with WEB.OsApi's
+//! `netgear_switches.py` (its `set` call and `COMMANDS` allow-list; its reads
+//! come off the agent's bus leaves). Nothing here may move it.
 pub mod api;
 pub mod publish;
 

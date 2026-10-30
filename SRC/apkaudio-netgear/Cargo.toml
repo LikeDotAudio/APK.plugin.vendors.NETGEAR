@@ -6,19 +6,24 @@ workspace = "../../../../DISCOVERY.Engine/SRC"
 
 # The bare-metal half of the Netgear switch manager. This crate is the ONLY
 # thing in the repository that authenticates to an M4350 and speaks its REST
-# API; everything above it -- APK:OS/server.py's /api/netgear/* routes and the
-# Switch front end at Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch -- reaches the wire by
-# running this binary and reading JSON off its stdout.
+# API. Since PLAN-3316.01 step 6.5 the READS above it -- WEB.OsApi's
+# netgear_switches.py behind server.py's /api/netgear/* routes, and the Switch
+# front end at Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch -- come off the bus,
+# from `netgear-agent`'s retained leaves; the only thing still run as a
+# subprocess is `netgear-cli set`, the logged, human-confirmed write.
 #
 # TWO BINARIES AND ONE LIBRARY, since PLAN-365.01. `netgear-cli` is the CLI
-# server.py calls; `netgear-agent` is the long-lived publisher that puts the
+# (server.py runs only its `set`; every subcommand stays usable from a shell);
+# `netgear-agent` is the long-lived publisher that puts the
 # port, PoE and neighbour tables on the DataBus under
 # `APK.audio/System/Protocols/netgear/Device/{host}/`. They share `src/lib.rs`
 # so both reach the wire through the SAME `api::Client` -- a second HTTP path
 # would be a second place for "a 200 is not a success" to be got wrong, which is
 # the defect `api.rs`'s header was written against.
 #
-# The CLI surface below is what server.py calls and must not move under it. The
+# The CLI surface below is still a contract: netgear_switches.py's COMMANDS
+# allow-list and `set` call mirror it, and its read output shapes are what the
+# bus composition there reproduces. The
 # agent is additive: it grew no flag on `netgear-cli`, and it reads no
 # credential off argv.
 [dependencies]
@@ -41,8 +46,8 @@ serde_json = "1"
 
 # The house CLI crate -- `apkaudio-komand`, `heartbeat` and `orchestrator` all
 # derive their arguments the same way. The derive surface is the contract
-# server.py's subprocess call is written against, so a renamed flag here is a
-# broken route there.
+# server.py's `set` subprocess call is written against, so a renamed flag here
+# is a broken write there.
 clap = { version = "4.5", features = ["derive"] }
 
 # rumqttc 0.24 and the contracts crate: signals 1 and 2 of the Generation-B

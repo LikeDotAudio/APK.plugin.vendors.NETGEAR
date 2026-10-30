@@ -27,8 +27,8 @@ use serde_json::Value;
 use std::time::Duration;
 
 /// How long one request may take once the socket is open. Fifteen seconds is
-/// not politeness — a `config` command makes six of these back to back behind a
-/// browser tab that is waiting, and server.py gives the whole process thirty.
+/// not politeness — a `config` command makes six of these back to back, and
+/// server.py gives a `set` process thirty seconds in all.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long to wait for the switch to answer the SYN, and it is deliberately
@@ -36,7 +36,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 ///
 /// THESE ARE TWO DIFFERENT CLOCKS. `AgentBuilder::timeout` does not cover the
 /// connect; ureq's own `timeout_connect` does, and it defaults to thirty
-/// seconds — the entire budget server.py allows the process. So a switch that
+/// seconds — the entire budget server.py allows a `set` process. So a switch that
 /// is powered off spent that whole budget in `connect()` and came back as
 /// "netgear-cli timed out after 30 seconds", which names the wrong thing
 /// entirely: the CLI was fine, the switch was not there.

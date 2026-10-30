@@ -20,8 +20,9 @@ services:
     profiles: [switches]
     # ONE CONTAINER PER SWITCH: copy this service with its own APK_NETGEAR_HOST.
     # Its own `switches` profile rather than `vendors`, because with no host set
-    # it has nothing to poll. Meant to replace APK:OS/netgear_switches.py, which
-    # server.py still runs (PLAN-3316.01 step 6.5, not done).
+    # it has nothing to poll. WEB.OsApi's netgear_switches.py reads what this
+    # publishes off the bus (bus_readings.py); it runs `netgear-cli` only for
+    # the one switch WRITE, `set`.
     environment:
       NETGEAR_USERNAME: ${NETGEAR_USERNAME:-}
       NETGEAR_PASSWORD: ${NETGEAR_PASSWORD:-}

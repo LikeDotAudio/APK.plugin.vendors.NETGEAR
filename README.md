@@ -1,15 +1,128 @@
 # APK:plugin:NETGEAR
 
-Netgear M4350 port, PoE and neighbour tables, one container per switch.
+Netgear M4350 port, PoE and neighbour tables on the bus, one container per switch — and the one-shot CLI that is the only other thing allowed to talk to the switch.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.NETGEAR.git) — crate `SRC/apkaudio-netgear`, bin `netgear-agent`; built by the shared plugin image |
-| **Profile** | `switches` |
-| **Talks to** | the broker only |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile` (`target: plugins`), extending `plugin-bridge` in `DISCOVERY.Engine/Docker/plugin-base.yml` |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.NETGEAR.git) — crate `SRC/apkaudio-netgear` (lib `apkaudio_netgear`), a member of the `DISCOVERY.Engine/SRC` workspace; two bins, `netgear-agent` and `netgear-cli` |
+| **Container** | `Plugin-NETGEAR`, command `netgear-agent --host ${APK_NETGEAR_HOST}` |
+| **Profile** | `switches` — its own, not `vendors`: with no host set it has nothing to poll |
+| **Network** | the default bridge (`plugin-bridge`); it makes unicast HTTP calls only |
+| **Talks to** | the broker, and one switch's REST API on plain HTTP port 80 |
+| **Bus token** | `netgear` |
 
-A real binary nothing ran; the web server polls the switches instead (`APK:OS/netgear_switches.py`). Moved into its own container by PLAN-3316.01.
+## What it does
+
+**`netgear-agent`** (`src/agent.rs`) — one long-lived process for one switch.
+Every 30 s it logs in to the M4350 (`api::Client`, `src/api.rs`) and reads eight
+endpoints, publishing each body **unmodified** (the switch's own `resp` wrapper
+included) inside a small envelope `{host, leaf, at, data}`:
+
+| Leaf | Endpoint |
+|---|---|
+| `device` | `/api/v1/device_info` |
+| `ports-vendor` | `/api/v1/swcfg_ports_status` (one page of 200) |
+| `ports-config` | `/api/v1/swcfg_port` |
+| `poe` | `/api/v1/swcfg_poe` |
+| `neighbors` | `/api/v1/neighbor` |
+| `lag` | `/api/v1/sw_lag_cfg` |
+| `networks` | `/api/v1/profile/list` |
+| `profile-templates` | `/api/v1/profile` |
+| `state` | `reachable` true/false, with the leaves that were published this tick |
+
+It never writes to a switch: there is no `post` on any agent path.
+
+**`netgear-cli`** (`src/main.rs`) — one question to one switch, answered as JSON
+on stdout (exit 0) or `{"error": …}` on stderr (exit 1). Subcommands: `login`,
+`device-info`, `ports`, `port-status`, `neighbors`, `poe`, `lag`, `vlans`,
+`qos`, `config`, `set`. The subcommand names and the `-H/-u/-p` flags are a
+contract with `COMMANDS` in `PODS/POD.THIN/WEB.OsApi/SRC/netgear_switches.py`.
+Since PLAN-3316.01 step 6.5 the web server reads switch state off the bus
+(`WEB.OsApi/SRC/bus_readings.py`) and runs `netgear-cli` only for the one
+logged write, `set` (switched off by `APKOS_NO_NETGEAR=1`).
+
+## Topics
+
+```
+APK.audio/System/Protocols/netgear/Device/{host}/{leaf}   ← retained, one set per switch
+```
+
+`{host}` is the switch address coerced to a legal topic segment
+(`apkaudio_contracts::topics::sanitize_segment`). The last will is on
+`Device/{host}/state` (`reachable: false`), so a dead agent marks only its own
+switch unreachable. The agent publishes nothing under `Protocols/netgear/Agent/*`.
+
+Beside these, `apk-plugin-runner` publishes the module-level topics every plugin
+has: the retained `config.ini`, `incoming/state` (with the last will),
+`incoming/telemetry`, the retained `incoming/api` self-description and the self
+test (`outgoing/selftest`, `outgoing/selftest_run`).
+
+## Configuration
+
+| What | Where |
+|---|---|
+| Switch | `--host` / `-H` (compose: `APK_NETGEAR_HOST`). One container per switch — copy the service with its own host |
+| Credentials | `NETGEAR_USERNAME` (default `admin`) and `NETGEAR_PASSWORD`; `SWITCH_USERNAME` / `SWITCH_PASSWORD` are read as second spellings. **Never argv** for the agent |
+| Broker | `MQTT_HOST` / `MQTT_PORT` from the runner; `--broker` / `--broker-port` are read only by `--once` |
+| Interval | `--interval` seconds, default 30 |
+| Inventory | `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch/SWITCH/config/switches.json` — read by neither binary; it is the answer to "which switches?" |
+
+`SRC/apkaudio-netgear/config.ini` is read by neither binary either: it is compiled
+into the agent and published by the runner as the module's description
+(`[netgear]`, `topic_publish = APK.audio/System/Protocols/netgear/Device/#`).
+**Do not rename the crate folder** — `apkaudio-netgear` is what makes the
+orchestrator read it as a module rather than a vendor group.
+
+No password is a **state, not a crash**: the agent publishes `incoming/state =
+unavailable` with `incoming/detail` naming the variable to set, retained, and
+waits. Under `--once` it exits 1 instead.
+
+## Build, run, test
+
+```sh
+# from PODS/POD.THICK/DISCOVERY.Engine/SRC
+cargo test -p apkaudio-netgear                 # 13 tests (2026-10-30)
+cargo run -p apkaudio-netgear --bin netgear-agent -- --help
+NETGEAR_PASSWORD=… cargo run -p apkaudio-netgear --bin netgear-agent -- -H 10.0.0.2 --once
+cargo run -p apkaudio-netgear --example stub_switch   # a fake M4350 to grade the agent against
+
+# the container
+COMPOSE_PROFILES=switches APK_NETGEAR_HOST=10.0.0.2 \
+  docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/Docker/docker-compose.yml up -d --build
+```
+
+## Philosophy
+
+- **A 200 is not a success.** The M4350 answers a wrong password with HTTP 200
+  and `respCode: 1`; `check_envelope` reads the verdict from the body
+  (`src/api.rs`), and `examples/stub_switch.rs` exists so the fixture can commit
+  that defect on purpose.
+- **One path to the wire.** Both binaries reach the switch through the same
+  `api::Client` (`src/lib.rs`, `src/api.rs`); a second HTTP path would be a
+  second place to get the envelope wrong.
+- **A frame may not write to hardware — and neither may the agent.** The agent
+  only reads; the one write is `netgear-cli set`, run by WEB.OsApi behind its
+  logged push (`src/agent.rs` header, `netgear_switches.py`).
+- **Pass the vendor's words through, and say so.** Bodies are republished
+  verbatim and the decoded-sounding name is withheld: `ports-vendor`, not
+  `ports` (`src/publish.rs`, `the_pass_through_leaf_does_not_claim_the_decoded_name`).
+- **Unreachable is a published fact, not an error.** A refused login or dead
+  switch is `state = {reachable: false}`; the will on that same topic covers a
+  dead agent (`src/agent.rs`).
+- **Refusal over fabrication.** A missing password is reported, never
+  defaulted — an agent that guessed would publish `reachable: false` forever and
+  blame the switch (`credentials()` in `src/agent.rs`).
+- **One process, one switch.** An unreachable switch cannot stall another, and a
+  supervisor restarts exactly the one that died (`src/agent.rs` header; compose).
+- **Topics are built, not typed.** Every topic comes from `apkaudio-contracts`
+  and the tests assert it parses (`src/publish.rs`).
+- **Secrets stay off argv** for anything long-lived: `/proc/<pid>/cmdline` is
+  readable for as long as the daemon runs (`src/agent.rs`).
+
+Note, against the doctrine "nothing unverified for 5 min is trusted": the switch
+leaves here are **retained**, so a reader must judge age from `at` itself
+(`bus_readings.py` treats three missed polls as stale).
 
 ---
 

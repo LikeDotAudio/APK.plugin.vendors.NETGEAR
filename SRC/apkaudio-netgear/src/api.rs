@@ -11,7 +11,7 @@
 //!
 //! It does NOT own credentials, host discovery, retries or caching. A `Client`
 //! is built for one command and dropped; the switch inventory lives in
-//! `APK:Softapps/Networking/Switch/config/switches.json` and the password comes
+//! `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch/SWITCH/config/switches.json` and the password comes
 //! in on argv from whoever launched the process.
 //!
 //! Transport is plain HTTP on port 80, because that is what the M4350 serves

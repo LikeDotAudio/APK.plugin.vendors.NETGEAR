@@ -17,7 +17,7 @@
 //!
 //! What this does NOT do: cache, retry, discover switches, or hold credentials.
 //! One process, one login, one answer, exit. The inventory lives in
-//! `APK:Softapps/Networking/Switch/config/switches.json` and the password
+//! `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch/SWITCH/config/switches.json` and the password
 //! arrives on argv from whoever launched this.
 //!
 //! NOTHING HERE TOUCHES MQTT, and that is now a boundary rather than a gap.

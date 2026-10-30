@@ -7,7 +7,7 @@ workspace = "../../../../DISCOVERY.Engine/SRC"
 # The bare-metal half of the Netgear switch manager. This crate is the ONLY
 # thing in the repository that authenticates to an M4350 and speaks its REST
 # API; everything above it -- APK:OS/server.py's /api/netgear/* routes and the
-# Switch front end at Softapps/Networking/Switch -- reaches the wire by
+# Switch front end at Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch -- reaches the wire by
 # running this binary and reading JSON off its stdout.
 #
 # TWO BINARIES AND ONE LIBRARY, since PLAN-365.01. `netgear-cli` is the CLI

@@ -26,7 +26,7 @@ edition = "2024"
 # credential off argv.
 [dependencies]
 # The runner every plugin container is built on (PLAN-3316.01 step 7).
-apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.3" }
 apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", rev = "7ba39dd001fea80828ac310280fc3b4b5c180cb3" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a
@@ -54,7 +54,7 @@ clap = { version = "4.5", features = ["derive"] }
 # NOT hand-rolled here -- that is signal 1's whole point, and it is why
 # `publish.rs` can assert its topics PARSE rather than assert they look right.
 rumqttc = "0.24"
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.3" }
 
 [lib]
 name = "apkaudio_netgear"

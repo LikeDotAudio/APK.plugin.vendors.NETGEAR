@@ -16,9 +16,10 @@
 //! RUNNER/src/lib.rs) DEFAULTS this crate to
 //! `APK.audio/System/Protocols/netgear`. So the family is the one the runner
 //! was already going to choose, `Device/` is the path head `apkaudio-visa` and `apkaudio-ptp`
-//! already use for a thing on the far end of a wire, and `check.sh contracts`
+//! already use for a thing on the far end of a wire, and the topic grammar
 //! needs no change. `parses_as_the_protocols_family` below is that claim as a
-//! test rather than as prose.
+//! test rather than as prose, and this crate's `cargo test` is what holds it now
+//! (the root `check.sh contracts` lane that once ran the grammar is retired).
 //!
 //! WHY THE HOST IS SANITISED AND NOT VALIDATED. `10.201.100.164` is not a legal
 //! topic level -- `is_segment` is `[A-Za-z0-9_-]+` -- so a raw host would parse

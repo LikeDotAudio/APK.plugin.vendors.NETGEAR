@@ -2,6 +2,8 @@
 
 Netgear M4350 port, PoE and neighbour tables on the bus, one container per switch — and the one-shot CLI that is the only other thing allowed to talk to the switch.
 
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles, architecture, delivery.
+
 | | |
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile` (`target: plugins`), extending `plugin-bridge` in `DISCOVERY.Engine/Docker/plugin-base.yml` |
@@ -74,7 +76,7 @@ into the agent and published by the runner as the module's description
 **Do not rename the crate folder** — `apkaudio-netgear` is what makes the
 orchestrator read it as a module rather than a vendor group.
 
-No password is a **state, not a crash**: the agent publishes `incoming/state =
+No password, or an empty `--host` (`APK_NETGEAR_HOST` unset), is a **state, not a crash**: the agent publishes `incoming/state =
 unavailable` with `incoming/detail` naming the variable to set, retained, and
 waits. Under `--once` it exits 1 instead.
 

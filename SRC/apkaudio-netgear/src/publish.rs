@@ -12,10 +12,10 @@
 //! THE FAMILY IS NOT NEW, AND THAT WAS THE FINDING. PLAN-365.01 said a topic
 //! family had to be invented before anything could publish. It did not:
 //! `APK.audio/System/Protocols/{proto}/{...path}` has been in the grammar all
-//! along, and `orchestrator/src/mqtt.rs`'s `module_topic()` would DEFAULT this
-//! crate to `APK.audio/System/Protocols/netgear` the moment it could see the
-//! folder. So the family is the one the orchestrator was already going to
-//! choose, `Device/` is the path head `apkaudio-visa` and `apkaudio-ptp`
+//! along, and apk-plugin-runner's `module_topic()` (DISCOVERY.Engine/SRC/
+//! RUNNER/src/lib.rs) DEFAULTS this crate to
+//! `APK.audio/System/Protocols/netgear`. So the family is the one the runner
+//! was already going to choose, `Device/` is the path head `apkaudio-visa` and `apkaudio-ptp`
 //! already use for a thing on the far end of a wire, and `check.sh contracts`
 //! needs no change. `parses_as_the_protocols_family` below is that claim as a
 //! test rather than as prose.

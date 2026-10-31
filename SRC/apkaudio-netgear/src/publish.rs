@@ -226,18 +226,35 @@ mod tests {
     /// AND THE DISPLAY READS THEM. `OS.SWITCH_BUS_READS` in
     /// `POD.THIN/OS/Network/switch-bus/switch-bus.js` maps each leaf to the
     /// action the store files it under, and DROPS a leaf the map does not name.
-    /// The file is the root repository's, so a missing file FAILS (no silent
-    /// skip). Each verbatim body must reach the display under its own leaf —
+    /// The file is the root repository's; outside the monorepo the vendored
+    /// fixture stands in, and inside it the two must agree. Each verbatim body must reach the display under its own leaf —
     /// switch-bus.js maps the `-vendor` leaves since the 2026-10-30 rename.
     #[test]
     fn leaves_are_read_by_the_display() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../..")
-            .canonicalize()
-            .expect("no checkout above this crate");
-        let path = root.join("POD.THIN/OS/Network/switch-bus/switch-bus.js");
-        let source = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("switch-bus.js is not at {}: {e}", path.display()));
+        // The root's file when this crate sits in the monorepo; the vendored
+        // copy (tests/fixtures/os/switch-bus.js) when it is built alone, so
+        // standalone CI holds the same contract. In the monorepo the two must
+        // agree on the map, or the fixture has drifted from the OS.
+        let fixture = include_str!("../tests/fixtures/os/switch-bus.js");
+        let reads_of = |text: &str| -> String {
+            text.split_once("OS.SWITCH_BUS_READS = {")
+                .and_then(|(_, rest)| rest.split_once("};"))
+                .map(|(map, _)| map.to_string())
+                .expect("switch-bus.js no longer declares OS.SWITCH_BUS_READS")
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../POD.THIN/OS/Network/switch-bus/switch-bus.js");
+        let source = match std::fs::read_to_string(&root) {
+            Ok(live) => {
+                assert_eq!(
+                    reads_of(&live),
+                    reads_of(fixture),
+                    "OS.SWITCH_BUS_READS in {} drifted from tests/fixtures/os/switch-bus.js — copy the OS file over the fixture",
+                    root.display()
+                );
+                live
+            }
+            Err(_) => fixture.to_string(),
+        };
         let map = source
             .split_once("OS.SWITCH_BUS_READS = {")
             .expect("switch-bus.js no longer declares OS.SWITCH_BUS_READS")

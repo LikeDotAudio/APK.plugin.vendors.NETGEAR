@@ -5,6 +5,6 @@ What this repo should change to meet the standard, most valuable first. Source: 
 
 | # | Improvement | Category | Effort (S/M/L) | Evidence |
 |---|---|---|---|---|
-| 1 | Replace WEB.OsApi's `netgear-cli set` subprocess with a bus write (`outgoing/command` with confirm) handled by the agent. Waiting on PODS/POD.THIN/WEB.OsApi (handoff filed); the CLI-surface test half is delivered. | Testing & Contracts | M | `src/main.rs`; `tests/fixtures/osapi_cli_contract.json` |
+| 1 | Repin `apkaudio-maclookup` from `rev` to `tag = "maclookup-v0.2.0"` — **Needs owner** (push LIB.MAC_LOOKUP, publish the tag). | Change management | S | `SRC/apkaudio-netgear/Cargo.toml` |
 
 Everything else delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).

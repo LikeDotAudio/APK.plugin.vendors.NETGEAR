@@ -48,4 +48,5 @@ PLUGIN.NETGEAR is a plugin in the DISCOVERY.Engine plugin image (`Plugin-NETGEAR
 - **SDK audit RP01 say_unavailable without its own will** — already done in d87d037; now on a `Session` with no will (the runner holds the one on `incoming/state`).
 
 Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` → 19 passed; `examples/stub_switch` + `netgear-cli poe/device-info` served the fixture envelopes; `COMPOSE_PROFILES=switches docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/Docker/docker-compose.yml config -q` OK. Standalone build needs the next SDK tag (runner `session`) and `maclookup-v0.2.0` (`Mac`) — publishing tags: needs owner.
-
+- **Bus write instead of `netgear-cli set` (#3, second half)** — Kept by design: the owner settled the write host-side and human-confirmed in WEB.OsApi, netgear-agent read-only (W05 reply, OsApi `netgear_switches.py` header, LOOSE-web-osapi-server, 2026-10-30). The CLI surface is pinned on both sides (`tests/fixtures/osapi_cli_contract.json` here, OsApi `SRC/netgear_bus_test.py` reading it).
+- **`PRE_RENAME` retired** — OS `switch-bus.js` now maps `device-vendor`/`poe-vendor`/`neighbors-vendor`, so `leaves_are_read_by_the_display` requires every published leaf by its own name. Verified: `cargo test -p apkaudio-netgear` 19 pass.

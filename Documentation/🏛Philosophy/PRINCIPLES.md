@@ -22,6 +22,8 @@ rules live in the root: [A frame may not write to hardware](../../../../../../Do
 | **Topics are built, not typed.** Every topic comes from `apkaudio-contracts` and the tests assert it parses. | `device_topic`, [`publish.rs:85`](../../SRC/apkaudio-netgear/src/publish.rs). |
 | **Secrets stay off argv** for anything long-lived — `/proc/<pid>/cmdline` is readable while the daemon runs. | `credentials` reads only the environment, `agent.rs:97`. |
 
+| **The switch write is the host's, by owner decision.** `netgear-agent` never writes; `netgear-cli set` is the one write path, run by WEB.OsApi after a person confirms; the CLI flags it uses are a contract pinned by a shared fixture. | `src/main.rs` `the_cli_accepts_what_osapi_sends`; `tests/fixtures/osapi_cli_contract.json` |
+
 ## Where the code bends a rule
 
 * **Nothing unverified for 5 min is trusted.** The switch leaves are *retained*, so a stopped agent

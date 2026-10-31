@@ -227,14 +227,10 @@ mod tests {
     /// `POD.THIN/OS/Network/switch-bus/switch-bus.js` maps each leaf to the
     /// action the store files it under, and DROPS a leaf the map does not name.
     /// The file is the root repository's, so a missing file FAILS (no silent
-    /// skip). Each verbatim body must reach the display, either under its own
-    /// leaf or — until the OS takes the `-vendor` rename (handoff filed
-    /// 2026-10-30) — under the name it had before, which `PRE_RENAME` records.
-    /// Once switch-bus.js maps the `-vendor` leaves, delete `PRE_RENAME`.
+    /// skip). Each verbatim body must reach the display under its own leaf —
+    /// switch-bus.js maps the `-vendor` leaves since the 2026-10-30 rename.
     #[test]
     fn leaves_are_read_by_the_display() {
-        const PRE_RENAME: [(&str, &str); 3] =
-            [("device-vendor", "device"), ("poe-vendor", "poe"), ("neighbors-vendor", "neighbors")];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../..")
             .canonicalize()
@@ -249,9 +245,8 @@ mod tests {
         let map = map.split_once("};").expect("unterminated SWITCH_BUS_READS").0;
 
         for read in READS.iter() {
-            let old = PRE_RENAME.iter().find(|(new, _)| *new == read.leaf).map(|(_, old)| *old);
             assert!(
-                map.contains(&format!("'{}'", read.leaf)) || old.is_some_and(|o| map.contains(&format!("'{o}'"))),
+                map.contains(&format!("'{}'", read.leaf)),
                 "the agent publishes `{}` and switch-bus.js drops it — add it to OS.SWITCH_BUS_READS",
                 read.leaf
             );

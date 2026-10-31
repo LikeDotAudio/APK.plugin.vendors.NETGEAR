@@ -1,0 +1,14 @@
+{
+  "schema": "netgear.device/1",
+  "name": "stub-switch",
+  "model": "M4350-44M4X4V",
+  "serial": "STUB0000001",
+  "mac": "28:94:01:7C:04:94",
+  "firmware": "14.0.6.19",
+  "uptime": "1 days 02:03:04",
+  "poe_capable": true,
+  "cpu_percent": 12.0,
+  "memory_percent": 41.0,
+  "temperatures": [{"sensor": "System", "c": 38}],
+  "fans": [{"fan": "FAN-1", "rpm": 4200, "duty_percent": 35}]
+}

@@ -1,0 +1,1 @@
+{"resp":{"status":"success","respCode":0,"respMsg":""},"lldpRemoteDevice":{"rows":[{"port":1,"portNum":1,"portName":"1/0/1","hostMacAddress":"28:94:01:7D:EA:01","hostIpAddress":"10.0.0.21","hostName":"stub-neighbour","source":"lldp","remotePortId":"eth0","systemDescription":"stub neighbour"}]}}

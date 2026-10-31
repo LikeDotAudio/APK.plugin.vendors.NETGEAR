@@ -192,14 +192,7 @@ fn route(method: &str, path: &str, session: &str, body: &str, password: &str) ->
 
     let ok = "\"resp\":{\"status\":\"success\",\"respCode\":0,\"respMsg\":\"\"}";
     match path {
-        "/api/v1/device_info" => (
-            "200 OK".to_string(),
-            format!(
-                "{{{ok},\"deviceInfo\":{{\"model\":\"M4350-44M4X4V\",\"serialNumber\":\"STUB0000001\",\
-                  \"swVer\":\"14.0.6.19\",\"macAddr\":\"28:94:01:7C:04:94\",\"sysName\":\"stub-switch\",\
-                  \"upTime\":\"1 days 02:03:04\"}}}}"
-            ),
-        ),
+        "/api/v1/device_info" => ("200 OK".to_string(), include_str!("../tests/fixtures/m4350/device_info.json").trim().to_string()),
         "/api/v1/swcfg_ports_status" => (
             "200 OK".to_string(),
             format!(
@@ -209,22 +202,8 @@ fn route(method: &str, path: &str, session: &str, body: &str, password: &str) ->
                 ]}}"
             ),
         ),
-        "/api/v1/swcfg_poe" => (
-            "200 OK".to_string(),
-            format!(
-                "{{{ok},\"swcfgPoe\":[\
-                  {{\"portId\":\"1/0/1\",\"adminMode\":true,\"powerLimit\":30,\"outputPower\":6300}}\
-                ]}}"
-            ),
-        ),
-        "/api/v1/neighbor" => (
-            "200 OK".to_string(),
-            format!(
-                "{{{ok},\"neighbor\":[\
-                  {{\"localPort\":\"1/0/1\",\"chassisId\":\"28:94:01:7D:EA:01\",\"sysName\":\"stub-neighbour\"}}\
-                ]}}"
-            ),
-        ),
+        "/api/v1/swcfg_poe" => ("200 OK".to_string(), include_str!("../tests/fixtures/m4350/swcfg_poe.json").trim().to_string()),
+        "/api/v1/neighbor" => ("200 OK".to_string(), include_str!("../tests/fixtures/m4350/neighbor.json").trim().to_string()),
         _ => (
             "404 Not Found".to_string(),
             "{\"resp\":{\"status\":\"failure\",\"respCode\":404,\"respMsg\":\"No such endpoint on this fixture\"}}"

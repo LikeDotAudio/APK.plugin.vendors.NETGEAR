@@ -81,8 +81,8 @@ pub fn self_test(depth: Depth) -> Report {
         Depth::Own,
         "reachable and unreachable share a shape and differ in content",
         {
-            let up = crate::publish::reachable("192.168.1.2", 1_788_436_572_000, &crate::publish::LEAVES);
-            let down = crate::publish::unreachable("192.168.1.2", 1_788_436_572_000, "connection refused");
+            let up = crate::publish::reachable("192.168.1.2", "netgear:STUB0000001", 1_788_436_572_000, &crate::publish::LEAVES);
+            let down = crate::publish::unreachable("192.168.1.2", "netgear:STUB0000001", 1_788_436_572_000, "connection refused");
             if up != down && up.is_object() && down.is_object() {
                 Ok(())
             } else {

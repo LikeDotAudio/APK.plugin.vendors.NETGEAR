@@ -239,3 +239,52 @@ fn run_post(access: &Access, endpoint: &str, data: &str) -> Result<(), String> {
     print_json(&client.post(endpoint, &body)?);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// THE CLI IS A CONTRACT WITH WEB.OsApi (2026-10-30 audit, NETGEAR #3):
+    /// `netgear_switches.py`'s COMMANDS allow-list and `run_cli()` argv, copied
+    /// into `tests/fixtures/osapi_cli_contract.json`. A renamed subcommand or
+    /// flag fails here instead of at the human-confirmed write.
+    #[test]
+    fn the_cli_accepts_what_osapi_sends() {
+        let text = include_str!("../tests/fixtures/osapi_cli_contract.json");
+        let contract: Value = serde_json::from_str(text).expect("osapi_cli_contract.json is not JSON");
+        let fill = |argv: &Value, command: &str| -> Vec<String> {
+            let mut out = vec!["netgear-cli".to_string()];
+            for word in argv.as_array().expect("argv is a list") {
+                out.push(match word.as_str().unwrap() {
+                    "<command>" => command.to_string(),
+                    "<host>" => "10.0.0.1".into(),
+                    "<user>" => "admin".into(),
+                    "<secret>" => "pw".into(),
+                    "<endpoint>" => "/api/v1/swcfg_poe".into(),
+                    "<json>" => "{}".into(),
+                    literal => literal.to_string(),
+                });
+            }
+            out
+        };
+        let commands = contract["commands"].as_array().expect("commands");
+        assert!(commands.len() >= 10);
+        for command in commands {
+            let command = command.as_str().unwrap();
+            let argv = fill(&contract["read_argv"], command);
+            if let Err(e) = Cli::try_parse_from(&argv) {
+                panic!("WEB.OsApi sends {argv:?} and netgear-cli refuses it: {e}");
+            }
+        }
+        let argv = fill(&contract["set_argv"], "set");
+        match Cli::try_parse_from(&argv) {
+            Ok(Cli { command: Commands::Set { endpoint, data, access } }) => {
+                assert_eq!(endpoint, "/api/v1/swcfg_poe");
+                assert_eq!(data, "{}");
+                assert_eq!(access.host, "10.0.0.1");
+            }
+            Ok(_) => panic!("{argv:?} parsed as something other than set"),
+            Err(e) => panic!("WEB.OsApi sends {argv:?} and netgear-cli refuses it: {e}"),
+        }
+    }
+}

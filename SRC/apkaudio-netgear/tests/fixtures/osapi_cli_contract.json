@@ -1,0 +1,7 @@
+{
+  "what": "The netgear-cli surface WEB.OsApi relies on. Copied from PODS/POD.THIN/WEB.OsApi/SRC/netgear_switches.py: COMMANDS (keys = argv[1]) and run_cli()'s argv shape. Change both together; src/main.rs `the_cli_accepts_what_osapi_sends` holds this side.",
+  "copied_on": "2026-10-30",
+  "commands": ["login", "device-info", "ports", "port-status", "neighbors", "poe", "lag", "config", "qos", "vlans"],
+  "read_argv": ["<command>", "--host", "<host>", "--username", "<user>", "--password", "<secret>"],
+  "set_argv": ["set", "--host", "<host>", "--username", "<user>", "--password", "<secret>", "--endpoint", "<endpoint>", "--data", "<json>"]
+}

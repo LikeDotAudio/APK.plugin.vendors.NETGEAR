@@ -3,8 +3,8 @@
 //! `netgear-agent` — the half of this crate that talks to the DataBus.
 //!
 //! WHAT THIS OWNS. One long-lived process for one switch: a broker connection,
-//! a poll interval, and the five retained topics under
-//! `APK.audio/System/Protocols/netgear/Device/{host}/`. It is the thing that
+//! a poll interval, and the retained leaves under
+//! `APK.audio/System/Protocols/netgear/Device/{device id}/`. It is the thing that
 //! makes a switch port going down visible to a display that is not the Network
 //! window — which is the whole of PLAN-365.01.
 //!
@@ -37,24 +37,29 @@
 //! variable to set, retained, and the agent waits — a password arrives with
 //! the next `up-stack`, which restarts the container anyway.
 //!
+//! IDENTITY IS THE SERIAL (2026-10-30 audit, NETGEAR #1). The agent logs in
+//! and reads `device_info` before it opens its per-switch session: the
+//! switch's serial (else base MAC) becomes the contract's D2 device id and the
+//! topic key, and the last will is set on THAT `state`. Until a switch has ever
+//! answered, its unreachability is said under its address (a location) on a
+//! will-less session, and that topic is forgotten once the serial is known. A
+//! different switch answering at the same address later is a different device:
+//! the agent exits and is restarted to rebind, rather than file one switch's
+//! tables under another's name.
+//!
 //! ONE PROCESS, ONE SWITCH. The inventory is not read here. Three switches are
 //! three processes with three `--host` arguments, so an unreachable one cannot
 //! stall the other two inside a shared loop, and so a supervisor can restart
 //! exactly the one that died.
 
+use apk_plugin_runner::session::Session;
+use apk_plugin_runner::unkept::forget;
 use apkaudio_contracts::agent_state::AgentReport;
-use apkaudio_netgear::{api, publish};
+use apkaudio_netgear::{api, publish, translate};
 use clap::Parser;
-use rumqttc::{Client, LastWill, MqttOptions, QoS};
+use rumqttc::{Client, QoS};
 use serde_json::Value;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-/// Paged above the port count of every M4350 in the catalogue, so one page is
-/// the whole switch. The same two constants `main.rs` states its reasons for;
-/// they are repeated rather than shared because they are the CLI's public
-/// contract there and this binary's private choice here.
-const PORT_STATUS: &str = "/api/v1/swcfg_ports_status?indexPage=1&pageSize=200";
-const NEIGHBORS: &str = "/api/v1/neighbor?indexPage=1&pageSize=9999";
 
 #[derive(Parser)]
 #[command(name = "netgear-agent")]
@@ -119,28 +124,18 @@ fn credentials() -> Result<(String, String), String> {
 /// `Agent/{leaf}` and the `incoming/{leaf}` shapes; this file spells none of
 /// them. NO LAST WILL HERE: the runner already holds the one will on
 /// `incoming/state`, and a second session willing the same topic would race it.
-/// The session is drained by `broker_backoff::drain`, so a broker that is away
-/// is retried on the contract's pacing, not a fixed sleep.
+/// The session is `apk_plugin_runner::session::Session`, drained with the
+/// contract's paced backoff, not a fixed sleep.
 fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
     let text = format!("{why} — set it in the environment the stack is brought up from, then up-stack this plugin");
     match AgentReport::unavailable(publish::PROTO, &text).and_then(|report| report.publications()) {
         Ok(publications) => {
-            let mut options = MqttOptions::new(format!("apkaudio-netgear-unavailable-{}", std::process::id()), broker, broker_port);
-            options.set_keep_alive(Duration::from_secs(30));
-            if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
-                options.set_credentials(user, secret);
-            }
-            let (client, mut connection) = Client::new(options, 16);
+            // The house session (unique id, broker credentials, paced backoff
+            // on the drain thread) — no will: the runner holds that one.
+            let client = Session::new(publish::PROTO, "unavailable").to(broker, broker_port).capacity(16).spawn_drained();
             for (topic, payload, retain) in publications {
                 let _ = client.publish(topic, QoS::AtLeastOnce, retain, payload);
             }
-            // Never returns: the connection must be driven for anything to leave.
-            apkaudio_contracts::broker_backoff::drain(
-                publish::PROTO,
-                connection.iter(),
-                |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-                |_| {},
-            );
         }
         Err(e) => eprintln!("❌ [NETGEAR] cannot build the unavailable report: {e}"),
     }
@@ -177,7 +172,7 @@ fn now_ms() -> i64 {
 /// `netgear`. The broker is then the runner's (`MQTT_HOST`/`MQTT_PORT`, as for
 /// every plugin); `--broker`/`--broker-port` are read only by `--once`, which
 /// stays a plain one-shot for cron lines and measurement and never starts the
-/// runner. The per-switch will on `Device/{host}/state` below is unchanged.
+/// runner. The per-switch will is on `Device/{device id}/state`.
 fn main() {
     // This crate's own name and version into `incoming/api` (PLAN-3407.01).
     apk_plugin_runner::stamp!();
@@ -226,38 +221,6 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         }
     };
 
-    // The client id carries the switch, because three of these run side by side
-    // and a shared id makes the broker disconnect two of them in a loop.
-    let client_id = format!("apkaudio-netgear-{}", apkaudio_contracts::topics::sanitize_segment(&cli.host));
-    let mut options = MqttOptions::new(client_id, broker, broker_port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(user, secret);
-    }
-    // The will names THIS switch. Three of these run side by side against one
-    // inventory (PLAN-959.01), and `agent_state::agent_topic` -- the shared
-    // `Protocols/netgear/Agent/state` every one of them would otherwise build
-    // -- carries no host, so a will there would announce the whole fleet
-    // `unavailable` the moment the FIRST of the three died. `Device/{host}/state`
-    // is where a failed login already publishes `reachable: false`; a will
-    // that fires there says exactly the same thing, into a topic no sibling
-    // agent ever writes.
-    if let Ok(topic) = publish::device_topic(&cli.host, "state") {
-        let payload = publish::unreachable(&cli.host, now_ms(), "last will: agent process exited")
-            .to_string();
-        options.set_last_will(LastWill::new(topic, payload, QoS::AtLeastOnce, true));
-    }
-
-    let (client, mut connection) = Client::new(options, 32);
-    std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            "netgear",
-            connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |_| {},
-        );
-    });
-
     eprintln!(
         "🔀 [NETGEAR] {} -> {}:{} {}",
         cli.host,
@@ -266,116 +229,147 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         apkaudio_contracts::broker_auth::describe()
     );
 
+    // WHO IS AT THIS ADDRESS. Until the switch answers `device_info`, the only
+    // thing said is `Device/{netgear:<host>}/state reachable:false`, on a
+    // session with no will (a location, not a device).
+    let located = translate::located_id(&cli.host);
+    let mut locating: Option<Client> = None;
+    let identity = loop {
+        apk_plugin_runner::tick();
+        match identify(&cli.host, &username, &password) {
+            Ok(identity) => break identity,
+            Err(why) => {
+                eprintln!("❌ [NETGEAR] {}: {why}", cli.host);
+                let client = locating.get_or_insert_with(|| {
+                    Session::new(publish::PROTO, "locate").to(broker, broker_port).capacity(8).spawn_drained()
+                });
+                send(client, &located, "state", publish::unreachable(&cli.host, &located, now_ms(), &why));
+                if cli.once {
+                    let _ = client.disconnect();
+                    std::thread::sleep(Duration::from_millis(500));
+                    return;
+                }
+                idle(Duration::from_secs(cli.interval.max(1)));
+            }
+        }
+    };
+    let device = identity.device_id(&cli.host);
+    if let Some(client) = locating.take() {
+        if let Ok(topic) = publish::device_topic(&located, "state") {
+            forget(&client, topic); // the location view is retired: the switch has a name now
+        }
+        let _ = client.disconnect();
+    }
+    eprintln!("🪪 [NETGEAR] {} is {device}", cli.host);
+
+    // The will names THIS switch, by identity. Three of these run side by side
+    // (PLAN-959.01) and `Protocols/netgear/Agent/state` carries no switch, so a
+    // will there would announce the whole fleet `unavailable` when the first
+    // died. Client id: the session's own, unique per node and process.
+    let mut session = Session::new(publish::PROTO, "agent").to(broker, broker_port).capacity(32);
+    if let Ok(topic) = publish::device_topic(&device, "state") {
+        let payload = publish::unreachable(&cli.host, &device, now_ms(), "last will: agent process exited").to_string();
+        session = session.last_will(topic, payload);
+    }
+    let client = session.spawn_drained();
+
     loop {
         // STALL DETECTION (RP-09): one tick per poll pass arms the runner's
         // per-agent clock, so a login or read wedged longer than
         // APK_PLUGIN_STALL_SECS exits 75 and compose restarts the container.
         apk_plugin_runner::tick();
-        poll_once(&client, &cli.host, &username, &password);
+        if let Err(other) = poll_once(&client, &cli.host, &device, &identity, &username, &password) {
+            eprintln!("🔁 [NETGEAR] {}: now answers as {other}, not {device} — exiting to rebind", cli.host);
+            let _ = client.disconnect();
+            std::thread::sleep(Duration::from_millis(500));
+            std::process::exit(75);
+        }
         if cli.once {
             break;
         }
         idle(Duration::from_secs(cli.interval.max(1)));
     }
 
-    // MEASURED, not assumed: `Device/{host}/state` ends this run at
-    // `reachable: false`, and that is the LAST WILL firing rather than a clean
-    // goodbye. `disconnect()` queues behind the outgoing publishes so the
-    // payloads do go out, but the process leaves before a DISCONNECT packet
-    // reaches the broker, so the will is delivered. That is the honest answer
-    // for both shapes: after a `--once` run nobody is asking this switch
-    // anything, and after a killed daemon nobody is either. The switch's other
-    // four leaves -- device, ports, poe, neighbors -- stay retained underneath;
-    // only `state`, the one this switch's own liveness is read from, is
-    // overwritten to say so.
+    // MEASURED, not assumed: `state` ends a `--once` run at `reachable: false`,
+    // the LAST WILL firing rather than a clean goodbye — the process leaves
+    // before DISCONNECT reaches the broker. The other leaves stay retained.
     let _ = client.disconnect();
     std::thread::sleep(Duration::from_millis(500));
 }
 
-/// One login, four reads, five retained publishes.
+/// One login and one `device_info` read: who the switch says it is.
+fn identify(host: &str, username: &str, password: &str) -> Result<translate::SwitchIdentity, String> {
+    let session = api::Client::login(host, username, password)?;
+    let body = session.get(publish::READS[0].path)?;
+    let identity = translate::identity_of(&body);
+    if identity.is_known() {
+        Ok(identity)
+    } else {
+        Err("device_info named no serial and no MAC — waiting for one rather than filing the switch by address".into())
+    }
+}
+
+/// One login, eight reads, every leaf retained — `Err(other id)` when a
+/// different switch now answers at this address.
 ///
 /// A read that fails does NOT abort the tick: a switch that answers
-/// `ports-vendor` and refuses `poe` is a switch with a licensing difference, not a dead one, and
-/// dropping the three good tables because of the fourth is how a display goes
-/// blank for a reason nobody can see. The failures land in `state`.
-fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
+/// `ports-vendor` and refuses `poe` is a switch with a licensing difference,
+/// not a dead one. The failures land in `state`.
+fn poll_once(
+    client: &Client,
+    host: &str,
+    device: &str,
+    identity: &translate::SwitchIdentity,
+    username: &str,
+    password: &str,
+) -> Result<(), String> {
     let at = now_ms();
 
     let session = match api::Client::login(host, username, password) {
         Ok(session) => session,
         Err(why) => {
             eprintln!("❌ [NETGEAR] {host}: {why}");
-            send(client, host, "state", publish::unreachable(host, at, &why));
-            return;
+            send(client, device, "state", publish::unreachable(host, device, at, &why));
+            return Ok(());
         }
     };
 
-    // EIGHT READS, ONE LOGIN, AND EVERY LEAF NAMED FOR ITS ENDPOINT.
-    //
-    // It was four, and the Network display reads eight — so four of the
-    // display's tabs had no leaf to subscribe to and each fell back to spawning
-    // a `netgear-cli` process and a fresh login per tab. PLAN-391.01 measured
-    // that from the browser: the Ports tab, which is the one the window opens
-    // on, still cost two POSTs, and every one of them is an empty panel behind
-    // a five-second connect timeout when the switch is off. The four added here
-    // cost nothing extra at the switch — they ride the login this loop already
-    // holds. PLAN-792.01.
-    //
-    // THE LEAF IS NAMED FOR THE ENDPOINT AND NEVER FOR THE CLI SUBCOMMAND, and
-    // `ports` is the case that forces the rule: `netgear-cli ports` is
-    // `/api/v1/swcfg_port`, the port CONFIGURATION table, while the leaf the
-    // agent already published is `/api/v1/swcfg_ports_status`. Two different
-    // payloads, one obvious name; naming the new one `ports` is how the two get
-    // swapped.
-    let reads: [(&str, &str); 8] = [
-        ("device", "/api/v1/device_info"),
-        // `ports-vendor`, not `ports`: this crate republishes the M4350's body
-        // verbatim, and `ports` is the leaf name reserved for the decoded row
-        // described in `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md`.
-        ("ports-vendor", PORT_STATUS),
-        ("ports-config", "/api/v1/swcfg_port"),
-        ("poe", "/api/v1/swcfg_poe"),
-        ("neighbors", NEIGHBORS),
-        ("lag", "/api/v1/sw_lag_cfg"),
-        // THE VLAN AND QoS TABS ARE COMPOSITIONS AND GET NO LEAF OF THEIR OWN.
-        // `netgear-cli vlans` is `/api/v1/profile/list` + the port status table;
-        // `qos` is `/api/v1/profile` + both of those. Publishing either as one
-        // leaf would put `swcfg_ports_status` on the bus a SECOND time under a
-        // second name — the exact collision the rule above exists to prevent —
-        // so the two endpoints they add are published on their own and the
-        // display composes what it draws. PLAN-792.01.
-        ("networks", "/api/v1/profile/list"),
-        ("profile-templates", "/api/v1/profile"),
-    ];
-
     let mut published: Vec<&str> = Vec::new();
-    for (leaf, path) in reads {
-        match session.get(path) {
+    for read in publish::READS.iter() {
+        match session.get(read.path) {
             Ok(body) => {
-                send(client, host, leaf, publish::envelope(host, leaf, at, body));
-                published.push(leaf);
+                if read.leaf == "device-vendor" {
+                    let now = translate::identity_of(&body);
+                    if now.is_known() && now != *identity {
+                        return Err(now.device_id(host));
+                    }
+                }
+                if let Some(t) = translate::for_vendor_leaf(read.leaf) {
+                    send(client, device, t.leaf, publish::envelope(host, device, t.leaf, at, (t.translate)(&body)));
+                    published.push(t.leaf);
+                }
+                send(client, device, read.leaf, publish::envelope(host, device, read.leaf, at, body));
+                published.push(read.leaf);
             }
-            Err(why) => eprintln!("⚠️  [NETGEAR] {host} {leaf}: {why}"),
+            Err(why) => eprintln!("⚠️  [NETGEAR] {host} {}: {why}", read.leaf),
         }
     }
 
-    send(client, host, "state", publish::reachable(host, at, &published));
+    send(client, device, "state", publish::reachable(host, device, at, &published));
 
-    // No `agent_state::AgentReport` here on purpose (PLAN-959.01): this agent
-    // does not publish `Protocols/netgear/Agent/*` at all -- that shape is for
-    // one process watching its own host, and three of these watch three
-    // different remote ones while building the same topic. `state` above
-    // already is this agent's liveness, host-scoped, for exactly this switch.
+    // No `agent_state::AgentReport` here on purpose (PLAN-959.01): `state`
+    // above is this agent's liveness, scoped to exactly this switch.
+    Ok(())
 }
 
 /// Retained, always — see `publish.rs`'s header for why. A topic that cannot be
 /// built is a programming error rather than a switch problem, so it is said out
 /// loud instead of dropped.
-fn send(client: &Client, host: &str, leaf: &str, payload: Value) {
-    match publish::device_topic(host, leaf) {
+fn send(client: &Client, device: &str, leaf: &str, payload: Value) {
+    match publish::device_topic(device, leaf) {
         Ok(topic) => {
             let _ = client.publish(topic, QoS::AtLeastOnce, true, payload.to_string());
         }
-        Err(e) => eprintln!("❌ [NETGEAR] cannot address {host}/{leaf}: {e}"),
+        Err(e) => eprintln!("❌ [NETGEAR] cannot address {device}/{leaf}: {e}"),
     }
 }

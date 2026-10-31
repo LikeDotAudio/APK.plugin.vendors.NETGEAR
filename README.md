@@ -17,21 +17,27 @@ Netgear M4350 port, PoE and neighbour tables on the bus, one container per switc
 ## What it does
 
 **`netgear-agent`** (`src/agent.rs`) — one long-lived process for one switch.
-Every 30 s it logs in to the M4350 (`api::Client`, `src/api.rs`) and reads eight
-endpoints, publishing each body **unmodified** (the switch's own `resp` wrapper
-included) inside a small envelope `{host, leaf, at, data}`:
+It first reads `device_info` to learn **who** the switch is (serial, else base
+MAC → the contract's D2 id `netgear:<serial>`), then every 30 s logs in
+(`api::Client`, `src/api.rs`) and reads eight endpoints. Each body goes out
+**verbatim** under its leaf in an envelope `{host, device, leaf, at, data}`;
+three of them are also **translated** into APK-owned documents
+(`src/translate.rs`, golden-tested against `tests/fixtures/m4350/`):
 
-| Leaf | Endpoint |
-|---|---|
-| `device` | `/api/v1/device_info` |
-| `ports-vendor` | `/api/v1/swcfg_ports_status` (one page of 200) |
-| `ports-config` | `/api/v1/swcfg_port` |
-| `poe` | `/api/v1/swcfg_poe` |
-| `neighbors` | `/api/v1/neighbor` |
-| `lag` | `/api/v1/sw_lag_cfg` |
-| `networks` | `/api/v1/profile/list` |
-| `profile-templates` | `/api/v1/profile` |
-| `state` | `reachable` true/false, with the leaves that were published this tick |
+| Leaf | Endpoint | `data` |
+|---|---|---|
+| `device` | `/api/v1/device_info` | `netgear.device/1`: name, model, serial, mac, firmware, uptime, poe_capable, cpu/memory %, temperatures, fans |
+| `device-vendor` | `/api/v1/device_info` | the switch's own body |
+| `ports-vendor` | `/api/v1/swcfg_ports_status` (one page of 200) | the switch's own body |
+| `ports-config` | `/api/v1/swcfg_port` | the switch's own body |
+| `poe` | `/api/v1/swcfg_poe` | `netgear.poe/1`: per port enabled, state word, power_w, class, limit_w, priority, mode |
+| `poe-vendor` | `/api/v1/swcfg_poe` | the switch's own body |
+| `neighbors` | `/api/v1/neighbor` | `netgear.neighbors/1`: port, mac, ip, hostname, source, remote_port, description |
+| `neighbors-vendor` | `/api/v1/neighbor` | the switch's own body |
+| `lag` | `/api/v1/sw_lag_cfg` | the switch's own body |
+| `networks` | `/api/v1/profile/list` | the switch's own body |
+| `profile-templates` | `/api/v1/profile` | the switch's own body |
+| `state` | — | `reachable` true/false, with the leaves that were published this tick |
 
 It never writes to a switch: there is no `post` on any agent path.
 
@@ -47,13 +53,17 @@ logged write, `set` (switched off by `APKOS_NO_NETGEAR=1`).
 ## Topics
 
 ```
-APK.audio/System/Protocols/netgear/Device/{host}/{leaf}   ← retained, one set per switch
+APK.audio/System/Protocols/netgear/Device/{device}/{leaf}   ← retained, one set per switch
 ```
 
-`{host}` is the switch address coerced to a legal topic segment
-(`apkaudio_contracts::topics::sanitize_segment`). The last will is on
-`Device/{host}/state` (`reachable: false`), so a dead agent marks only its own
-switch unreachable. A polling agent publishes nothing under `Protocols/netgear/Agent/*`; only a refused start (no password, no host) does, through `AgentReport::unavailable`.
+`{device}` is the switch's D2 id (`Sighting::new("netgear", mac_or_host).serial(sn).device_id()`,
+e.g. `netgear:STUB0000001`) through `sanitize_segment` → `netgear_STUB0000001`. **Never the
+address**: a re-addressed switch stays the same device; the address is the envelope's `host`. Until
+a switch has ever answered `device_info`, its `reachable: false` is said under
+`Device/netgear_<host>/state` (a location) and that topic is forgotten once the serial is known; a
+different switch answering at the same address later makes the agent exit (75) and rebind. The last
+will is on `Device/{device}/state` (`reachable: false`), so a dead agent marks only its own switch
+unreachable. A polling agent publishes nothing under `Protocols/netgear/Agent/*`; only a refused start (no password, no host) does, through `AgentReport::unavailable`.
 
 Beside these, `apk-plugin-runner` publishes the module-level topics every plugin
 has: the retained `config.ini`, `incoming/state` (with the last will),
@@ -114,9 +124,10 @@ COMPOSE_PROFILES=switches APK_NETGEAR_HOST=10.0.0.2 \
 - **A frame may not write to hardware — and neither may the agent.** The agent
   only reads; the one write is `netgear-cli set`, run by WEB.OsApi behind its
   logged push (`src/agent.rs` header, `netgear_switches.py`).
-- **Pass the vendor's words through, and say so.** Bodies are republished
-  verbatim and the decoded-sounding name is withheld: `ports-vendor`, not
-  `ports` (`src/publish.rs`, `the_pass_through_leaf_does_not_claim_the_decoded_name`).
+- **Translate the vendor's words, or say they are the vendor's.** `device`,
+  `poe` and `neighbors` are APK-owned documents (`src/translate.rs`, one table);
+  a verbatim body goes out only under a `-vendor` leaf or one of the four still
+  unsuffixed config leaves (`src/publish.rs` `LEAVES`).
 - **Unreachable is a published fact, not an error.** A refused login or dead
   switch is `state = {reachable: false}`; the will on that same topic covers a
   dead agent (`src/agent.rs`).

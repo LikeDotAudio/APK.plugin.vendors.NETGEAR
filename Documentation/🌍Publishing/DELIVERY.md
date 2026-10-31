@@ -16,7 +16,7 @@ WEB.OsApi runs a host-built `netgear-cli` for `set` (it finds the binary through
 
 ## Tested
 
-By hand: `cargo test -p apkaudio-netgear` (13 tests; `leaves_are_read_by_the_display` reads
+By hand: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` (19 tests; `leaves_are_read_by_the_display` reads
 `PODS/POD.THIN/OS/Network/switch-bus/switch-bus.js`, so it needs the monorepo checkout). The runner
 answers `outgoing/selftest_run` for module `netgear`.
 
@@ -30,6 +30,22 @@ there is no live URL of its own.
 
 ## Not automated
 
-* No CI builds or tests it.
+* CI: `.github/workflows/ci.yml` runs the SDK's `plugin-ci.yml@sdk-v0.5` on push/PR. The runner `session` API, LIB.MAC_LOOKUP's `Mac` and `plugin-volumes.yml` reach a standalone build only at the next SDK tag / `maclookup-v0.2.0` (publishing tags: needs owner); in the monorepo the engine `[patch]` resolves them today.
 * One container per switch means copying the service by hand for a second switch.
 * Credentials and host are set by hand; with neither, the container states `unavailable` and waits.
+
+## Delivered from the 2026-10-30 audit
+
+PLUGIN.NETGEAR is a plugin in the DISCOVERY.Engine plugin image (`Plugin-NETGEAR`, profile `switches`); its leaves are read by the OS switch-bus store and WEB.OsApi's `/api/netgear/*`.
+
+- **Device tree keyed by identity, not IP (#1 / finding 5; SDK audit RP12)** — `src/agent.rs` reads `device_info` first; `translate::identity_of` takes the serial (placeholder serials refused via `apkaudio_contracts::identity`), else the base MAC, and the topic key is the contract's D2 id `Sighting::new("netgear", mac_or_host).serial(sn).device_id()` (`netgear:STUB0000001` → segment `netgear_STUB0000001`). `host` is an envelope field, plus `device`. Before the first answer only `state reachable:false` is said under the host-located id on a will-less session, forgotten once the serial is known; a different serial at the same address exits 75 to rebind. MQTT is now `apk_plugin_runner::session::Session` (agent with the per-switch retained will, `locate`, `unavailable`), unique client ids instead of `apkaudio-netgear-<host>`; forget via `unkept::forget`. Tests `identity_is_the_serial_then_the_mac`, `the_key_is_the_identity_not_the_address`. Consumers: OS `switch-bus.js` keys by envelope `host` (unaffected); WEB.OsApi `bus_readings.py` keys by topic segment — handoff filed (re-key by envelope `host`).
+- **Vendor bodies translated into APK-owned leaves (#2 / finding 4)** — new `src/translate.rs`, one `TRANSLATIONS` table: `device` → `netgear.device/1`, `poe` → `netgear.poe/1` (state/priority/mode words, unknown codes kept as `*_code`, `power_w`/`limit_w` in watts), `neighbors` → `netgear.neighbors/1` (MACs spelled by `apkaudio_maclookup::Mac`); absent is `null`. The raw bodies now go out only under `device-vendor`, `poe-vendor`, `neighbors-vendor`. `publish::READS` is the one endpoint→leaf table; `LEAVES` is held to `READS`+`TRANSLATIONS` by a test. Golden test per collection against `tests/fixtures/m4350/*.json` (the M4350 envelope shapes NETWORK.Switch is written against), which `examples/stub_switch.rs` now serves too; `no_vendor_key_survives_translation`. `leaves_are_read_by_the_display` now fails loudly on a missing switch-bus.js, accepts the pre-rename leaf names until the OS adopts `-vendor` (handoff filed), and also fails when the display maps a leaf nobody publishes. `ports-config`, `lag`, `networks`, `profile-templates` stay verbatim (documented in `LEAVES`).
+- **CLI surface pinned by a test (#3 / finding 6, test half)** — `tests/fixtures/osapi_cli_contract.json` copies WEB.OsApi `netgear_switches.py` COMMANDS and `run_cli()` argv; `src/main.rs` `the_cli_accepts_what_osapi_sends` parses every read and the `set` argv with clap. The bus-write replacement for the `netgear-cli set` subprocess is **Waiting on PODS/POD.THIN/WEB.OsApi (handoff filed)**.
+- **Unread `inventory` key (#4 / finding 7; SDK audit RP04)** — already gone: removed in d87d037 (`config.ini` now explains there is no `inventory` key); verified in source.
+- **CI pinned (#5)** — `.github/workflows/ci.yml` → `plugin-ci.yml@sdk-v0.5`.
+- **Compose volumes (finding 8)** — the copied `apk-audio-logs`/`mac-lookup-cache` block is replaced by `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml`; `docker compose config -q` passes and resolves the same volumes. Kept by design: `extends: plugin-base.yml` by sibling path is the house plugin pattern (PRINCIPLES.md).
+- **SDK audit RP09 tick per poll** — already done in d87d037 (`apk_plugin_runner::tick()` each pass and each 30 s idle slice); verified in source.
+- **SDK audit RP01 say_unavailable without its own will** — already done in d87d037; now on a `Session` with no will (the runner holds the one on `incoming/state`).
+
+Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` → 19 passed; `examples/stub_switch` + `netgear-cli poe/device-info` served the fixture envelopes; `COMPOSE_PROFILES=switches docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/Docker/docker-compose.yml config -q` OK. Standalone build needs the next SDK tag (runner `session`) and `maclookup-v0.2.0` (`Mac`) — publishing tags: needs owner.
+

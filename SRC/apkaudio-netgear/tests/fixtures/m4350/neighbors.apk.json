@@ -1,0 +1,7 @@
+{
+  "schema": "netgear.neighbors/1",
+  "neighbors": [
+    {"port": "1/0/1", "mac": "28:94:01:7D:EA:01", "ip": "10.0.0.21", "hostname": "stub-neighbour", "source": "lldp",
+     "remote_port": "eth0", "description": "stub neighbour"}
+  ]
+}

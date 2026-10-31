@@ -21,12 +21,15 @@
 //! test rather than as prose, and this crate's `cargo test` is what holds it now
 //! (the root `check.sh contracts` lane that once ran the grammar is retired).
 //!
-//! WHY THE HOST IS SANITISED AND NOT VALIDATED. `10.201.100.164` is not a legal
-//! topic level -- `is_segment` is `[A-Za-z0-9_-]+` -- so a raw host would parse
-//! back as `unknown` and no family would ever be asserted about it. It is
-//! coerced by the one house sanitiser rather than rejected, because refusing to
-//! publish a switch whose address contains a dot would refuse to publish every
-//! switch there is.
+//! WHY THE KEY IS SANITISED AND NOT VALIDATED. A serial is usually a legal
+//! topic level, but a MAC (`28:94:…`) or the pre-identity host
+//! (`10.201.100.164`) is not -- `is_segment` is `[A-Za-z0-9_-]+` -- so it is
+//! coerced by the one house sanitiser rather than rejected.
+//!
+//! IDENTITY IS THE SERIAL, NEVER THE ADDRESS (2026-10-30 audit, NETGEAR #1).
+//! The tree used to be keyed by the sanitised host, so a re-addressed switch
+//! became a new device. It is now keyed by `device_info`'s serial (else its
+//! base MAC); `host` rides in every envelope.
 //!
 //! WHY EVERY LEAF IS RETAINED. A port that is down stays down while this agent
 //! is not running, and a display that opens an hour later must be told the last
@@ -34,7 +37,7 @@
 //! rule `agent_state` states for a state word and the opposite of the one
 //! `agent_counters` states for a sample: these are conclusions, not samples.
 
-use apkaudio_contracts::topics::{is_segment, sanitize_segment, TopicError, ROOT};
+use apkaudio_contracts::topics::{is_segment, protocols, sanitize_segment, TopicError, ROOT};
 use serde_json::{json, Value};
 
 /// The protocol token this crate is addressed by. It is the token
@@ -47,51 +50,84 @@ pub const PROTO: &str = "netgear";
 /// how `apkaudio-visa` and `apkaudio-midi` already spell it.
 pub const DEVICE_HEAD: &str = "Device";
 
-/// Every leaf one switch publishes, and the CLI subcommand behind each.
+/// Paged above the port count of every M4350 in the catalogue, so one page is
+/// the whole switch. `main.rs` repeats them as the CLI's public contract.
+pub const PORT_STATUS: &str = "/api/v1/swcfg_ports_status?indexPage=1&pageSize=200";
+pub const NEIGHBORS: &str = "/api/v1/neighbor?indexPage=1&pageSize=9999";
+
+/// One endpoint the agent reads per poll, and the leaf its VERBATIM body goes
+/// out under. A leaf whose vendor body is also translated (see
+/// `translate::TRANSLATIONS`) additionally publishes the APK document under the
+/// translation's plain name.
+pub struct Read {
+    pub leaf: &'static str,
+    pub path: &'static str,
+}
+
+/// EIGHT READS, ONE LOGIN, AND EVERY LEAF NAMED FOR ITS ENDPOINT — never for
+/// the CLI subcommand (`netgear-cli ports` is `/api/v1/swcfg_port`, the
+/// CONFIGURATION table; the status table is `ports-vendor`). `vlans` and `qos`
+/// are compositions in the CLI and get no leaf (PLAN-792.01). `device_info` is
+/// first because it names the switch (its serial is the topic key).
+pub const READS: [Read; 8] = [
+    Read { leaf: "device-vendor", path: "/api/v1/device_info" },
+    Read { leaf: "ports-vendor", path: PORT_STATUS },
+    Read { leaf: "ports-config", path: "/api/v1/swcfg_port" },
+    Read { leaf: "poe-vendor", path: "/api/v1/swcfg_poe" },
+    Read { leaf: "neighbors-vendor", path: NEIGHBORS },
+    Read { leaf: "lag", path: "/api/v1/sw_lag_cfg" },
+    Read { leaf: "networks", path: "/api/v1/profile/list" },
+    Read { leaf: "profile-templates", path: "/api/v1/profile" },
+];
+
+/// Every leaf one switch publishes — what a consumer may expect.
 ///
-/// A CLOSED set, in publication order. `state` is first deliberately: it is the
-/// only leaf that can be published when the switch is unreachable, and a reader
-/// that finds `ports-vendor` without `state` beside it has been told a port
-/// table with no idea how old it is.
+/// A CLOSED set. `state` is first deliberately: it is the only leaf that can
+/// be published when the switch is unreachable.
 ///
-/// `ports-vendor` IS SPELLED THAT WAY BECAUSE THIS CRATE DOES NOT DECODE. See
-/// `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md`: a leaf named `ports`
-/// promises the decoded row `apkaudio-trendnet` builds out of MIB-II, where
-/// every key is a name this repository chose. What goes out here is the
-/// M4350's own body, whose keys NETGEAR chose and whose firmware may respell
-/// them without saying so, and two crates answering the same question in the
-/// same topic position with different words is the fault PLAN-759.01 named. The
-/// `-vendor` suffix is the whole of the promise: pass-through, read at your own
-/// risk. `device`, `poe` and `neighbors` are pass-throughs too and are NOT yet
-/// renamed — that document says so out loud rather than leaving it implied.
-/// Every leaf this agent publishes under a switch. `agent.rs`'s `reads` table
-/// is where they are fetched; this is the list a consumer may expect, and the
-/// two are held to each other by `leaves_match_the_reads_table` below.
-pub const LEAVES: [&str; 9] = [
+/// THE `-vendor` SUFFIX IS THE WHOLE OF A PROMISE (`SWITCH_PORTS_ROW.md`):
+/// pass-through, NETGEAR's keys, read at your own risk. Since the 2026-10-30
+/// audit the three leaves that used to be unmarked pass-throughs — `device`,
+/// `poe`, `neighbors` — carry APK-owned documents (`translate.rs`) and their
+/// raw bodies moved to `device-vendor`, `poe-vendor`, `neighbors-vendor`.
+/// `ports-config`, `lag`, `networks` and `profile-templates` are still
+/// verbatim and still unsuffixed: the NETWORK.Switch tabs that read them are
+/// written against the vendor body, and translating them is the next step.
+/// `leaves_are_the_reads_and_translations` holds this list to `READS` and
+/// `TRANSLATIONS`.
+pub const LEAVES: [&str; 12] = [
     "state",
     "device",
+    "device-vendor",
     "ports-vendor",
     "ports-config",
     "poe",
+    "poe-vendor",
     "neighbors",
+    "neighbors-vendor",
     "lag",
     "networks",
     "profile-templates",
 ];
 
-/// `APK.audio/System/Protocols/netgear/Device/{host}/{leaf}`.
+/// `APK.audio/System/Protocols/netgear/Device/{key}/{leaf}`.
 ///
-/// `host` is coerced, `leaf` is not: a leaf is a literal from [`LEAVES`] and a
-/// leaf that needed coercing would be a typo, not an address.
-pub fn device_topic(host: &str, leaf: &str) -> Result<String, TopicError> {
-    let segment = sanitize_segment(host);
+/// `key` is WHO the switch is — its serial, else its base MAC
+/// (`translate::identity_of`), never its address; the address travels as the
+/// envelope's `host` field. The one exception is a switch that has never
+/// answered `device_info`: the agent reports it unreachable under its host
+/// (a location, not an identity) and forgets that topic the moment it learns
+/// the serial. `key` is coerced by the house sanitiser, `leaf` is not: a leaf
+/// is a literal from [`LEAVES`] and a leaf that needed coercing is a typo.
+pub fn device_topic(key: &str, leaf: &str) -> Result<String, TopicError> {
+    let segment = sanitize_segment(key);
     if !is_segment(&segment) {
-        return Err(TopicError { what: "switch host", value: host.to_string() });
+        return Err(TopicError { what: "switch key", value: key.to_string() });
     }
     if !is_segment(leaf) {
         return Err(TopicError { what: "switch leaf", value: leaf.to_string() });
     }
-    Ok(format!("{ROOT}/System/Protocols/{PROTO}/{DEVICE_HEAD}/{segment}/{leaf}"))
+    protocols(PROTO, &[DEVICE_HEAD, &segment, leaf])
 }
 
 /// Every switch, every leaf — what a display subscribes to.
@@ -99,14 +135,14 @@ pub fn device_wildcard() -> String {
     format!("{ROOT}/System/Protocols/{PROTO}/{DEVICE_HEAD}/+/+")
 }
 
-/// The one envelope. `data` is the switch's own body, UNMODIFIED — including
-/// its `resp` wrapper — so a consumer of this topic reads exactly what a
-/// consumer of `netgear-cli`'s stdout reads. Rewriting it here would be a
-/// second dialect of the same switch, which is the defect `api.rs` was written
-/// against one layer down.
-pub fn envelope(host: &str, leaf: &str, at_ms: i64, data: Value) -> Value {
+/// The one envelope. `data` is either the switch's own body, UNMODIFIED (a
+/// `-vendor` leaf and the still-verbatim ones), or the APK document
+/// `translate.rs` built from it. `host` is where the switch was reached;
+/// `device` is the key the topic is filed under.
+pub fn envelope(host: &str, device: &str, leaf: &str, at_ms: i64, data: Value) -> Value {
     json!({
         "host": host,
+        "device": device,
         "leaf": leaf,
         "at": apkaudio_contracts::time::iso_from_unix_ms(at_ms),
         "atMs": at_ms,
@@ -118,9 +154,10 @@ pub fn envelope(host: &str, leaf: &str, at_ms: i64, data: Value) -> Value {
 /// What the agent says about one switch when it could not log in. Published to
 /// the `state` leaf so a stale `ports-vendor` table is never the newest thing on
 /// the bus about a switch that has gone away.
-pub fn unreachable(host: &str, at_ms: i64, why: &str) -> Value {
+pub fn unreachable(host: &str, device: &str, at_ms: i64, why: &str) -> Value {
     json!({
         "host": host,
+        "device": device,
         "leaf": "state",
         "at": apkaudio_contracts::time::iso_from_unix_ms(at_ms),
         "atMs": at_ms,
@@ -131,9 +168,10 @@ pub fn unreachable(host: &str, at_ms: i64, why: &str) -> Value {
 }
 
 /// What it says when the login succeeded and the reads below it are fresh.
-pub fn reachable(host: &str, at_ms: i64, leaves: &[&str]) -> Value {
+pub fn reachable(host: &str, device: &str, at_ms: i64, leaves: &[&str]) -> Value {
     json!({
         "host": host,
+        "device": device,
         "leaf": "state",
         "at": apkaudio_contracts::time::iso_from_unix_ms(at_ms),
         "atMs": at_ms,
@@ -153,76 +191,54 @@ mod tests {
     /// does have to be declared and step 1 of that plan is back.
     #[test]
     fn parses_as_the_protocols_family() {
-        let topic = device_topic("10.201.100.164", "ports-vendor").unwrap();
+        let topic = device_topic("STUB0000001", "ports-vendor").unwrap();
         assert_eq!(
             topic,
-            "APK.audio/System/Protocols/netgear/Device/10_201_100_164/ports-vendor"
+            "APK.audio/System/Protocols/netgear/Device/STUB0000001/ports-vendor"
         );
         match parse(&topic) {
             ParsedTopic::Protocols { proto, path } => {
                 assert_eq!(proto, "netgear");
-                assert_eq!(path, vec!["Device", "10_201_100_164", "ports-vendor"]);
+                assert_eq!(path, vec!["Device", "STUB0000001", "ports-vendor"]);
             }
             other => panic!("{topic} parsed as {other:?}, not the Protocols family"),
         }
     }
 
-    /// LEAVES AND THE READS TABLE ARE ONE LIST IN TWO PLACES, and this is the
-    /// one that says so. `agent.rs` fetches; this file declares what a consumer
-    /// may expect. A leaf fetched and not declared is a topic nothing documents;
-    /// a leaf declared and not fetched is a topic that never arrives, and a
-    /// display waiting on it waits forever. `state` is the one declared leaf
-    /// with no read behind it, because `poll_once` publishes it itself.
+    /// LEAVES, READS AND TRANSLATIONS ARE ONE LIST IN THREE PLACES, and this
+    /// is the test that says so. A leaf fetched and not declared is a topic
+    /// nothing documents; a leaf declared and not fetched never arrives.
+    /// `state` is the one declared leaf with no read behind it.
     #[test]
-    fn leaves_match_the_reads_table() {
-        let agent = include_str!("agent.rs");
-        let table = agent
-            .split_once("let reads: [(&str, &str); ")
-            .expect("agent.rs no longer declares a `reads` table")
-            .1;
-        let table = table.split_once("];").expect("unterminated `reads` table").0;
-
-        let mut fetched: Vec<&str> = vec![];
-        for line in table.lines() {
-            let line = line.trim();
-            if !line.starts_with("(\"") {
-                continue; // a comment, or the array's own header
-            }
-            let name = line[2..].split('"').next().expect("malformed reads entry");
-            fetched.push(name);
+    fn leaves_are_the_reads_and_translations() {
+        let mut expected: Vec<&str> = vec!["state"];
+        expected.extend(READS.iter().map(|r| r.leaf));
+        for t in crate::translate::TRANSLATIONS.iter() {
+            assert!(READS.iter().any(|r| r.leaf == t.vendor_leaf), "{} translates {} which nothing reads", t.leaf, t.vendor_leaf);
+            expected.push(t.leaf);
         }
-        assert!(fetched.len() >= 8, "only {} read(s) parsed out of agent.rs", fetched.len());
-
-        for leaf in fetched.iter() {
-            assert!(
-                LEAVES.contains(leaf),
-                "agent.rs fetches `{leaf}` and LEAVES does not declare it"
-            );
-        }
-        for leaf in LEAVES {
-            assert!(
-                leaf == "state" || fetched.contains(&leaf),
-                "LEAVES declares `{leaf}` and agent.rs fetches nothing for it"
-            );
-        }
+        let mut declared: Vec<&str> = LEAVES.to_vec();
+        expected.sort();
+        declared.sort();
+        assert_eq!(declared, expected);
     }
 
     /// AND THE DISPLAY READS THEM. `OS.SWITCH_BUS_READS` in
-    /// `APK:OS/Network/switch-bus/switch-bus.js` maps each leaf to the action
-    /// the store files it under, and `switchBusApply` DROPS a leaf the map does
-    /// not name — deliberately, so the store never holds a shape no renderer
-    /// knows. That makes a leaf added on the Rust side and not the JavaScript
-    /// side silent: it arrives and is discarded. The cross-language checker
-    /// that held the pair was deleted with its folder on 2026-09-10, so the
-    /// assertion lives here now, where `cargo test` runs it. PLAN-792.01.
+    /// `POD.THIN/OS/Network/switch-bus/switch-bus.js` maps each leaf to the
+    /// action the store files it under, and DROPS a leaf the map does not name.
+    /// The file is the root repository's, so a missing file FAILS (no silent
+    /// skip). Each verbatim body must reach the display, either under its own
+    /// leaf or — until the OS takes the `-vendor` rename (handoff filed
+    /// 2026-10-30) — under the name it had before, which `PRE_RENAME` records.
+    /// Once switch-bus.js maps the `-vendor` leaves, delete `PRE_RENAME`.
     #[test]
     fn leaves_are_read_by_the_display() {
+        const PRE_RENAME: [(&str, &str); 3] =
+            [("device-vendor", "device"), ("poe-vendor", "poe"), ("neighbors-vendor", "neighbors")];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../..")
             .canonicalize()
             .expect("no checkout above this crate");
-        // `root` is `PODS/` (five up from this crate); the OS is its own stack
-        // in the thin pod since the pod-root layout.
         let path = root.join("POD.THIN/OS/Network/switch-bus/switch-bus.js");
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("switch-bus.js is not at {}: {e}", path.display()));
@@ -232,17 +248,19 @@ mod tests {
             .1;
         let map = map.split_once("};").expect("unterminated SWITCH_BUS_READS").0;
 
-        for leaf in LEAVES {
-            // `state` is the agent's liveness and is read by `switchBusApply`'s
-            // own branch, not through the leaf map.
-            if leaf == "state" {
-                continue;
-            }
+        for read in READS.iter() {
+            let old = PRE_RENAME.iter().find(|(new, _)| *new == read.leaf).map(|(_, old)| *old);
             assert!(
-                map.contains(&format!("'{leaf}'")),
-                "the agent publishes `{leaf}` and switch-bus.js drops it — \
-                 add it to OS.SWITCH_BUS_READS"
+                map.contains(&format!("'{}'", read.leaf)) || old.is_some_and(|o| map.contains(&format!("'{o}'"))),
+                "the agent publishes `{}` and switch-bus.js drops it — add it to OS.SWITCH_BUS_READS",
+                read.leaf
             );
+        }
+        // Everything the display maps must be something this agent publishes.
+        for line in map.lines() {
+            if let Some(leaf) = line.trim().strip_prefix('\'').and_then(|l| l.split('\'').next()) {
+                assert!(LEAVES.contains(&leaf), "switch-bus.js reads `{leaf}`, which this agent never publishes");
+            }
         }
     }
 
@@ -283,9 +301,10 @@ mod tests {
     #[test]
     fn the_envelope_carries_the_body_unmodified() {
         let body = json!({ "resp": { "respCode": 0 }, "portStatus": [1, 2, 3] });
-        let wrapped = envelope("10.0.0.1", "ports-vendor", 1_757_000_000_000, body.clone());
+        let wrapped = envelope("10.0.0.1", "STUB0000001", "ports-vendor", 1_757_000_000_000, body.clone());
         assert_eq!(wrapped["data"], body);
         assert_eq!(wrapped["host"], "10.0.0.1");
+        assert_eq!(wrapped["device"], "STUB0000001");
         assert_eq!(wrapped["atMs"], 1_757_000_000_000i64);
     }
 
@@ -297,6 +316,19 @@ mod tests {
         );
     }
 
+    /// A MAC key is coerced to a legal level, the same switch at a new address
+    /// is the same topic.
+    #[test]
+    fn the_key_is_the_identity_not_the_address() {
+        assert_eq!(
+            device_topic("28:94:01:7C:04:94", "state").unwrap(),
+            "APK.audio/System/Protocols/netgear/Device/28_94_01_7C_04_94/state"
+        );
+        let a = envelope("10.0.0.1", "STUB0000001", "poe", 0, json!({}));
+        let b = envelope("10.0.0.99", "STUB0000001", "poe", 0, json!({}));
+        assert_eq!(a["device"], b["device"]);
+    }
+
     /// The ruling in `SWITCH_PORTS_ROW.md` as a test rather than as prose: this
     /// crate passes a vendor body through untouched, so it must not take the
     /// leaf name that promises a decoded row.
@@ -304,5 +336,8 @@ mod tests {
     fn the_pass_through_leaf_does_not_claim_the_decoded_name() {
         assert!(!LEAVES.contains(&"ports"), "{LEAVES:?}");
         assert!(LEAVES.contains(&"ports-vendor"), "{LEAVES:?}");
+        for t in crate::translate::TRANSLATIONS.iter() {
+            assert!(t.vendor_leaf.ends_with("-vendor"), "{} passes through under an unmarked name", t.vendor_leaf);
+        }
     }
 }

@@ -22,7 +22,9 @@ COMPOSE_PROFILES=switches APK_NETGEAR_HOST=10.0.0.2 NETGEAR_PASSWORD=… \
 | File | Role |
 |---|---|
 | `src/api.rs` | `api::Client`: login, `get`, `post`; `check_envelope` reads `resp.respCode`; 5 s connect, 15 s request timeouts |
-| `src/publish.rs` | topic grammar (`Device/{host}/{leaf}`) and the `{host, leaf, at, data}` envelope; `reachable` / `unreachable` state bodies |
+| `src/publish.rs` | `READS` (endpoint → leaf), `LEAVES`, topic grammar (`Device/{device id}/{leaf}` via `topics::protocols`) and the `{host, device, leaf, at, data}` envelope; `reachable` / `unreachable` state bodies |
+| `src/translate.rs` | `TRANSLATIONS`: `device`/`poe`/`neighbors` vendor bodies → APK documents (`netgear.<leaf>/1`); `identity_of` (serial, else MAC) → D2 device id |
+| `tests/fixtures/m4350/` | M4350 envelopes the stub serves + the golden APK documents; `osapi_cli_contract.json` = WEB.OsApi's CLI surface |
 | `src/agent.rs` | bin `netgear-agent` |
 | `src/main.rs` | bin `netgear-cli`: `login`, `device-info`, `ports`, `port-status`, `neighbors`, `poe`, `lag`, `vlans`, `qos`, `config`, `set` |
 | `src/self_test.rs` | module `netgear` self test, answered by the runner |
@@ -34,11 +36,15 @@ COMPOSE_PROFILES=switches APK_NETGEAR_HOST=10.0.0.2 NETGEAR_PASSWORD=… \
 1. `main` hands `run` to `apk_plugin_runner::serve` (token `netgear`); `--once` skips the runner.
 2. `run` refuses an empty `--host` and a missing `NETGEAR_PASSWORD`: `say_unavailable` publishes
    `AgentReport::unavailable(..).publications()` (`incoming/state = unavailable`, `incoming/detail`,
-   retained, no will of its own) on a session drained by `broker_backoff::drain`, and waits.
-3. It sets the last will on `Device/{host}/state` (`reachable: false`) and connects.
-4. Every `--interval` (30 s) `poll_once` logs in once and reads eight endpoints — `device`,
-   `ports-vendor`, `ports-config`, `poe`, `neighbors`, `lag`, `networks`, `profile-templates` — each
-   published retained under `APK.audio/System/Protocols/netgear/Device/{host}/`, then `state`.
+   retained, no will of its own) on an `apk_plugin_runner::session::Session`, and waits.
+3. `identify` logs in and reads `device_info` until the switch names a serial or MAC; meanwhile
+   `reachable: false` goes to `Device/netgear_<host>/state` on a will-less `locate` session, forgotten
+   once the identity is known.
+4. It opens the `agent` `Session` with the last will on `Device/{device}/state` (`reachable: false`).
+5. Every `--interval` (30 s) `poll_once` logs in once and reads the eight `publish::READS`; each
+   verbatim body is published retained under its leaf and, for `device-vendor`/`poe-vendor`/
+   `neighbors-vendor`, the translated document under `device`/`poe`/`neighbors`; then `state`. A
+   different serial at the same address exits 75 (restart rebinds).
    Each pass, and each 30 s slice of the wait, calls `apk_plugin_runner::tick()` (stall detection).
 
 ## Who reads it

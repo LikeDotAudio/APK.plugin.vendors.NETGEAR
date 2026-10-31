@@ -1,0 +1,1 @@
+{"resp":{"status":"success","respCode":0,"respMsg":""},"poePortConfig":[{"port":"1/0/1","portNum":1,"enable":1,"status":2,"currentPower":630,"classification":4,"powerLimit":30000,"priority":1,"powerMode":7,"schedule":""},{"port":"1/0/2","portNum":2,"enable":0,"status":0,"currentPower":0,"classification":0,"powerLimit":30000,"priority":0,"powerMode":2,"schedule":"night"}]}

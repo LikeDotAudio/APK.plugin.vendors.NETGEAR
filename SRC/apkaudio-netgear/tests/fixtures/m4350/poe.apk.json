@@ -1,0 +1,9 @@
+{
+  "schema": "netgear.poe/1",
+  "ports": [
+    {"port": "1/0/1", "enabled": true, "state": "delivering", "state_code": 2, "power_w": 6.3, "class": 4, "limit_w": 30.0,
+     "priority": "medium", "priority_code": 1, "mode": "auto", "mode_code": 7, "schedule": null},
+    {"port": "1/0/2", "enabled": false, "state": "disabled", "state_code": 0, "power_w": 0.0, "class": 0, "limit_w": 30.0,
+     "priority": "low", "priority_code": 0, "mode": "802.3at", "mode_code": 2, "schedule": "night"}
+  ]
+}

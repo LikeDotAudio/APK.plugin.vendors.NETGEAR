@@ -16,8 +16,8 @@ WEB.OsApi runs a host-built `netgear-cli` for `set` (it finds the binary through
 
 ## Tested
 
-By hand: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` (19 tests; `leaves_are_read_by_the_display` reads
-`PODS/POD.THIN/OS/Network/switch-bus/switch-bus.js`, so it needs the monorepo checkout). The runner
+By hand: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` (19 tests, 2026-10-31; `leaves_are_read_by_the_display` reads
+`PODS/POD.THIN/OS/Network/switch-bus/switch-bus.js`, or, outside the monorepo, the vendored `tests/fixtures/os/switch-bus.js`). The runner
 answers `outgoing/selftest_run` for module `netgear`.
 
 ## Shipped
@@ -30,7 +30,7 @@ there is no live URL of its own.
 
 ## Not automated
 
-* CI: `.github/workflows/ci.yml` runs the SDK's `plugin-ci.yml@sdk-v0.5` on push/PR. The runner `session` API, LIB.MAC_LOOKUP's `Mac` and `plugin-volumes.yml` reach a standalone build only at the next SDK tag / `maclookup-v0.2.0` (publishing tags: needs owner); in the monorepo the engine `[patch]` resolves them today.
+* CI: `.github/workflows/ci.yml` runs the SDK's `plugin-ci.yml@sdk-v0.7` on push/PR — red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner. `sdk-v0.7` and `maclookup-v0.2.0` carry the runner `session` API, `Mac` and `plugin-volumes.yml`, so a standalone build is green locally; in the monorepo the engine `[patch]` resolves them to the checkout.
 * One container per switch means copying the service by hand for a second switch.
 * Credentials and host are set by hand; with neither, the container states `unavailable` and waits.
 
@@ -42,14 +42,14 @@ PLUGIN.NETGEAR is a plugin in the DISCOVERY.Engine plugin image (`Plugin-NETGEAR
 - **Vendor bodies translated into APK-owned leaves (#2 / finding 4)** — new `src/translate.rs`, one `TRANSLATIONS` table: `device` → `netgear.device/1`, `poe` → `netgear.poe/1` (state/priority/mode words, unknown codes kept as `*_code`, `power_w`/`limit_w` in watts), `neighbors` → `netgear.neighbors/1` (MACs spelled by `apkaudio_maclookup::Mac`); absent is `null`. The raw bodies now go out only under `device-vendor`, `poe-vendor`, `neighbors-vendor`. `publish::READS` is the one endpoint→leaf table; `LEAVES` is held to `READS`+`TRANSLATIONS` by a test. Golden test per collection against `tests/fixtures/m4350/*.json` (the M4350 envelope shapes NETWORK.Switch is written against), which `examples/stub_switch.rs` now serves too; `no_vendor_key_survives_translation`. `leaves_are_read_by_the_display` now fails loudly on a missing switch-bus.js, accepts the pre-rename leaf names until the OS adopts `-vendor` (handoff filed), and also fails when the display maps a leaf nobody publishes. `ports-config`, `lag`, `networks`, `profile-templates` stay verbatim (documented in `LEAVES`).
 - **CLI surface pinned by a test (#3 / finding 6, test half)** — `tests/fixtures/osapi_cli_contract.json` copies WEB.OsApi `netgear_switches.py` COMMANDS and `run_cli()` argv; `src/main.rs` `the_cli_accepts_what_osapi_sends` parses every read and the `set` argv with clap. The bus-write replacement for the `netgear-cli set` subprocess is **Waiting on PODS/POD.THIN/WEB.OsApi (handoff filed)**.
 - **Unread `inventory` key (#4 / finding 7; SDK audit RP04)** — already gone: removed in d87d037 (`config.ini` now explains there is no `inventory` key); verified in source.
-- **CI pinned (#5)** — `.github/workflows/ci.yml` → `plugin-ci.yml@sdk-v0.5`.
+- **CI pinned (#5)** — `.github/workflows/ci.yml` → `plugin-ci.yml@sdk-v0.5` (since re-pinned to `sdk-v0.7`).
 - **Compose volumes (finding 8)** — the copied `apk-audio-logs`/`mac-lookup-cache` block is replaced by `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml`; `docker compose config -q` passes and resolves the same volumes. Kept by design: `extends: plugin-base.yml` by sibling path is the house plugin pattern (PRINCIPLES.md).
 - **SDK audit RP09 tick per poll** — already done in d87d037 (`apk_plugin_runner::tick()` each pass and each 30 s idle slice); verified in source.
 - **SDK audit RP01 say_unavailable without its own will** — already done in d87d037; now on a `Session` with no will (the runner holds the one on `incoming/state`).
 
-Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` → 19 passed; `examples/stub_switch` + `netgear-cli poe/device-info` served the fixture envelopes; `COMPOSE_PROFILES=switches docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/Docker/docker-compose.yml config -q` OK. Standalone build needs the next SDK tag (runner `session`) and `maclookup-v0.2.0` (`Mac`) — publishing tags: needs owner.
+Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgear` → 19 passed; `examples/stub_switch` + `netgear-cli poe/device-info` served the fixture envelopes; `COMPOSE_PROFILES=switches docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/Docker/docker-compose.yml config -q` OK. Standalone build needed the next SDK tag (runner `session`) and `maclookup-v0.2.0` (`Mac`) at the time; both are now pinned and published (last bullets).
 - **Bus write instead of `netgear-cli set` (#3, second half)** — Kept by design: the owner settled the write host-side and human-confirmed in WEB.OsApi, netgear-agent read-only (W05 reply, OsApi `netgear_switches.py` header, LOOSE-web-osapi-server, 2026-10-30). The CLI surface is pinned on both sides (`tests/fixtures/osapi_cli_contract.json` here, OsApi `SRC/netgear_bus_test.py` reading it).
 - **`PRE_RENAME` retired** — OS `switch-bus.js` now maps `device-vendor`/`poe-vendor`/`neighbors-vendor`, so `leaves_are_read_by_the_display` requires every published leaf by its own name. Verified: `cargo test -p apkaudio-netgear` 19 pass.
 - **LIB.MAC_LOOKUP pinned by tag** — `apkaudio-maclookup` moved from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (published 2026-10-31), so a standalone build gets the shared multi-writer cache and the typed `Mac`; the workspace keeps resolving it through the engine `[patch]`. Verified: workspace `cargo test -p` and a standalone clean copy (no local `[patch]`, tags fetched from GitHub) both pass.
-- **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit).
+- **SDK pins at `sdk-v0.7`** — runner, contracts and `plugin-ci.yml` (the peer session's re-pin, carried in this commit). Verified 2026-10-31: `git archive HEAD` alone, `cargo test --all-targets` against GitHub — 18 + 1 pass (lib + the display-contract test on the vendored fixture); plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes. On GitHub the CI is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private LIB.MAC_LOOKUP (`maclookup-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.
 - **Display contract runs standalone** — `tests/fixtures/os/switch-bus.js` is a copy of the OS file: `leaves_are_read_by_the_display` uses the root's `switch-bus.js` in the monorepo and FAILS if its `OS.SWITCH_BUS_READS` drifts from the fixture's, and uses the fixture alone in a standalone build. Verified: workspace and standalone clean-copy `cargo test` 18 + 1 pass; a deliberately drifted fixture fails with the drift message.

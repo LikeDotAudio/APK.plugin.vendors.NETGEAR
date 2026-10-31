@@ -13,7 +13,7 @@ Sampled: every source file's header and public surface — `Cargo.toml`, `config
 |---|---|---|
 | Netgear M4350 | REST over HTTP :80 (`/api/v1/login`, `device_info`, `swcfg_ports_status`, `swcfg_poe`, `neighbor`, …) in `src/api.rs` | Anti-Corruption Layer (partial) |
 | MQTT bus | retained `APK.audio/System/Protocols/netgear/Device/{host}/{leaf}` for nine leaves (`src/publish.rs:70-80`) | Published Language |
-| APK.plugin.SDK | `apk-plugin-runner`, `apkaudio-contracts` by `tag = "sdk-v0.5"` | Conformist (versioned) |
+| APK.plugin.SDK | `apk-plugin-runner`, `apkaudio-contracts` by `tag = "sdk-v0.7"` | Conformist (versioned) |
 | APK.plugin.protocol.MAC_LOOKUP | git dep pinned by tag `maclookup-v0.2.0` | Customer–Supplier |
 | WEB.OsApi `netgear_switches.py` | runs `netgear-cli set` as a subprocess; CLI flag surface is the contract (`Cargo.toml` comments) | Supplier (CLI contract) |
 | Softapps NETWORK.Switch | `switches.json` inventory path named in `config.ini` and docs, not read by code | — (documentation coupling) |
@@ -25,8 +25,8 @@ Sampled: every source file's header and public surface — `Cargo.toml`, `config
 | Coupling & Cohesion | 2 | Code dependencies are versioned (SDK tag, MAC_LOOKUP tag); the compose `extends`/`include` of the engine's files is the house pattern (kept by design); the CLI write path is the owner's decision (kept by design), its surface pinned on both sides. |
 | Boundary Integrity | 3 | All vendor HTTP is in `api.rs` behind one `Client`; `device`/`poe`/`neighbors` are translated in one table (`translate.rs`), verbatim bodies only under `-vendor` leaves; the tree is keyed by the D2 serial id. |
 | Duplication Control | 3 | Topics, time, segments and agent state come from `apkaudio_contracts`; CLI and agent share one `api::Client`; WEB.OsApi's old poll is documented as the thing to retire. |
-| Testing & Contracts | 3 | Topic-shape tests through the contracts grammar, golden translation tests, a self-test, a stub M4350, CI via SDK `plugin-ci.yml@sdk-v0.5`, and a fixture test of the CLI surface WEB.OsApi relies on. |
-| Change management | 3 | Crate at 0.2.0, SDK and workflow pinned to `sdk-v0.5`; translated documents carry `schema: netgear.<leaf>/<n>`; pass-throughs carry `-vendor`. |
+| Testing & Contracts | 3 | Topic-shape tests through the contracts grammar, golden translation tests, a self-test, a stub M4350, CI via SDK `plugin-ci.yml@sdk-v0.7`, and a fixture test of the CLI surface WEB.OsApi relies on. |
+| Change management | 3 | Crate at 0.2.0, SDK and workflow pinned to `sdk-v0.7`; translated documents carry `schema: netgear.<leaf>/<n>`; pass-throughs carry `-vendor`. |
 Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absent / violated.
 
 ## Findings

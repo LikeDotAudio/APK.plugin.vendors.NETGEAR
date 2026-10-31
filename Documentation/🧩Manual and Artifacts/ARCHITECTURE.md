@@ -33,11 +33,13 @@ COMPOSE_PROFILES=switches APK_NETGEAR_HOST=10.0.0.2 NETGEAR_PASSWORD=… \
 
 1. `main` hands `run` to `apk_plugin_runner::serve` (token `netgear`); `--once` skips the runner.
 2. `run` refuses an empty `--host` and a missing `NETGEAR_PASSWORD`: `say_unavailable` publishes
-   `incoming/state = unavailable` and `incoming/detail` (retained) and waits.
+   `AgentReport::unavailable(..).publications()` (`incoming/state = unavailable`, `incoming/detail`,
+   retained, no will of its own) on a session drained by `broker_backoff::drain`, and waits.
 3. It sets the last will on `Device/{host}/state` (`reachable: false`) and connects.
 4. Every `--interval` (30 s) `poll_once` logs in once and reads eight endpoints — `device`,
    `ports-vendor`, `ports-config`, `poe`, `neighbors`, `lag`, `networks`, `profile-templates` — each
    published retained under `APK.audio/System/Protocols/netgear/Device/{host}/`, then `state`.
+   Each pass, and each 30 s slice of the wait, calls `apk_plugin_runner::tick()` (stall detection).
 
 ## Who reads it
 

@@ -53,7 +53,7 @@ APK.audio/System/Protocols/netgear/Device/{host}/{leaf}   ← retained, one set 
 `{host}` is the switch address coerced to a legal topic segment
 (`apkaudio_contracts::topics::sanitize_segment`). The last will is on
 `Device/{host}/state` (`reachable: false`), so a dead agent marks only its own
-switch unreachable. The agent publishes nothing under `Protocols/netgear/Agent/*`.
+switch unreachable. A polling agent publishes nothing under `Protocols/netgear/Agent/*`; only a refused start (no password, no host) does, through `AgentReport::unavailable`.
 
 Beside these, `apk-plugin-runner` publishes the module-level topics every plugin
 has: the retained `config.ini`, `incoming/state` (with the last will),
@@ -66,9 +66,9 @@ test (`outgoing/selftest`, `outgoing/selftest_run`).
 |---|---|
 | Switch | `--host` / `-H` (compose: `APK_NETGEAR_HOST`). One container per switch — copy the service with its own host |
 | Credentials | `NETGEAR_USERNAME` (default `admin`) and `NETGEAR_PASSWORD`; `SWITCH_USERNAME` / `SWITCH_PASSWORD` are read as second spellings. **Never argv** for the agent |
-| Broker | `MQTT_HOST` / `MQTT_PORT` from the runner; `--broker` / `--broker-port` are read only by `--once` |
+| Broker | `MQTT_HOST` / `MQTT_PORT` from the runner; `--broker` / `--broker-port` are read only by `--once`, and default to the same `MQTT_HOST` / `MQTT_PORT` (`apk_plugin_runner::broker_address()`) |
 | Interval | `--interval` seconds, default 30 |
-| Inventory | `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch/SWITCH/config/switches.json` — read by neither binary; it is the answer to "which switches?" |
+| Inventory | `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NETWORK.Switch/SWITCH/config/switches.json` — read by neither binary; it is the answer to "which switches?", and is named here rather than in `config.ini`, where an unread key would be published as a claim |
 
 `SRC/apkaudio-netgear/config.ini` is read by neither binary either: it is compiled
 into the agent and published by the runner as the module's description
@@ -76,9 +76,17 @@ into the agent and published by the runner as the module's description
 **Do not rename the crate folder** — `apkaudio-netgear` is what makes the
 orchestrator read it as a module rather than a vendor group.
 
-No password, or an empty `--host` (`APK_NETGEAR_HOST` unset), is a **state, not a crash**: the agent publishes `incoming/state =
-unavailable` with `incoming/detail` naming the variable to set, retained, and
-waits. Under `--once` it exits 1 instead.
+No password, or an empty `--host` (`APK_NETGEAR_HOST` unset), is a **state, not a crash**: the agent publishes
+`agent_state::AgentReport::unavailable` — `incoming/state = unavailable` with
+`incoming/detail` naming the variable to set (and the same on `Agent/*`),
+retained — on a session drained by `broker_backoff::drain`, sets no will of its
+own (the runner owns the `incoming/state` will), and waits. Under `--once` it
+exits 1 instead.
+
+Every poll pass calls `apk_plugin_runner::tick()`, and so does every 30 s slice
+of the wait between passes, so the runner's stall clock is armed: a login or
+read that hangs past `APK_PLUGIN_STALL_SECS` (120 s) exits 75 and the container
+restarts.
 
 ## Build, run, test
 

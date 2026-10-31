@@ -42,7 +42,7 @@
 //! stall the other two inside a shared loop, and so a supervisor can restart
 //! exactly the one that died.
 
-use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
+use apkaudio_contracts::agent_state::AgentReport;
 use apkaudio_netgear::{api, publish};
 use clap::Parser;
 use rumqttc::{Client, LastWill, MqttOptions, QoS};
@@ -64,12 +64,15 @@ struct Cli {
     #[arg(short = 'H', long)]
     host: String,
 
-    /// Broker host. Loopback, because that is where the bench's broker is.
-    #[arg(long, default_value = "127.0.0.1")]
-    broker: String,
+    /// Broker host for `--once`. Defaults to the runner's own answer
+    /// (`apk_plugin_runner::broker_address()`, i.e. `MQTT_HOST`), so a bare
+    /// run dials the same broker the supervised agent does.
+    #[arg(long)]
+    broker: Option<String>,
 
-    #[arg(long, default_value_t = MQTT_DEFAULT_PORT)]
-    broker_port: u16,
+    /// Broker port for `--once`; defaults to `MQTT_PORT` the same way.
+    #[arg(long)]
+    broker_port: Option<u16>,
 
     /// Seconds between polls. Thirty rather than the display's five: this is a
     /// retained conclusion every subscriber shares, not six HTTP round trips
@@ -110,29 +113,53 @@ fn credentials() -> Result<(String, String), String> {
 
 /// No credential, or no switch, under the runner: say so on the bus, retained, and wait —
 /// never return, so the runner does not read a finished agent as a death.
+///
+/// THE WORDS ARE THE CONTRACT'S (RP-01). `AgentReport::unavailable` builds the
+/// state word, the reason and the empty interface list, on both the
+/// `Agent/{leaf}` and the `incoming/{leaf}` shapes; this file spells none of
+/// them. NO LAST WILL HERE: the runner already holds the one will on
+/// `incoming/state`, and a second session willing the same topic would race it.
+/// The session is drained by `broker_backoff::drain`, so a broker that is away
+/// is retried on the contract's pacing, not a fixed sleep.
 fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
-    let state = apkaudio_contracts::baremetal_io::module_incoming("netgear", "state").map(|(t, _)| t);
-    let detail = apkaudio_contracts::baremetal_io::module_incoming("netgear", "detail").map(|(t, _)| t);
-    if let (Ok(state), Ok(detail)) = (state, detail) {
-        let mut options = MqttOptions::new(format!("apkaudio-netgear-credentials-{}", std::process::id()), broker, broker_port);
-        options.set_keep_alive(Duration::from_secs(30));
-        if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
-            options.set_credentials(user, secret);
-        }
-        options.set_last_will(LastWill::new(&state, "unavailable", QoS::AtLeastOnce, true));
-        let (client, mut connection) = Client::new(options, 8);
-        let text = format!("{why} — set it in the environment the stack is brought up from, then up-stack this plugin");
-        let _ = client.publish(&detail, QoS::AtLeastOnce, true, text);
-        let _ = client.publish(&state, QoS::AtLeastOnce, true, "unavailable");
-        // the connection must be driven for anything to leave; a broker that is away is retried
-        for event in connection.iter() {
-            if event.is_err() {
-                std::thread::sleep(Duration::from_secs(2));
+    let text = format!("{why} — set it in the environment the stack is brought up from, then up-stack this plugin");
+    match AgentReport::unavailable(publish::PROTO, &text).and_then(|report| report.publications()) {
+        Ok(publications) => {
+            let mut options = MqttOptions::new(format!("apkaudio-netgear-unavailable-{}", std::process::id()), broker, broker_port);
+            options.set_keep_alive(Duration::from_secs(30));
+            if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
+                options.set_credentials(user, secret);
             }
+            let (client, mut connection) = Client::new(options, 16);
+            for (topic, payload, retain) in publications {
+                let _ = client.publish(topic, QoS::AtLeastOnce, retain, payload);
+            }
+            // Never returns: the connection must be driven for anything to leave.
+            apkaudio_contracts::broker_backoff::drain(
+                publish::PROTO,
+                connection.iter(),
+                |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+                |_| {},
+            );
         }
+        Err(e) => eprintln!("❌ [NETGEAR] cannot build the unavailable report: {e}"),
     }
     loop {
         std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+/// The wait between polls, ticking as it goes. An `--interval` longer than the
+/// runner's stall window is a slow poll, not a stalled agent, so the idle
+/// stretch keeps the clock moving in slices; only the poll itself can stall.
+fn idle(total: Duration) {
+    const SLICE: Duration = Duration::from_secs(30);
+    let mut left = total;
+    while !left.is_zero() {
+        let nap = left.min(SLICE);
+        std::thread::sleep(nap);
+        left -= nap;
+        apk_plugin_runner::tick();
     }
 }
 
@@ -156,7 +183,9 @@ fn main() {
     apk_plugin_runner::stamp!();
     let cli = Cli::parse();
     if cli.once {
-        let (broker, port) = (cli.broker.clone(), cli.broker_port);
+        let (host, port) = apk_plugin_runner::broker_address();
+        let broker = cli.broker.clone().unwrap_or(host);
+        let port = cli.broker_port.unwrap_or(port);
         run(cli, &broker, port);
         return;
     }
@@ -238,11 +267,15 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     );
 
     loop {
+        // STALL DETECTION (RP-09): one tick per poll pass arms the runner's
+        // per-agent clock, so a login or read wedged longer than
+        // APK_PLUGIN_STALL_SECS exits 75 and compose restarts the container.
+        apk_plugin_runner::tick();
         poll_once(&client, &cli.host, &username, &password);
         if cli.once {
             break;
         }
-        std::thread::sleep(Duration::from_secs(cli.interval.max(1)));
+        idle(Duration::from_secs(cli.interval.max(1)));
     }
 
     // MEASURED, not assumed: `Device/{host}/state` ends this run at

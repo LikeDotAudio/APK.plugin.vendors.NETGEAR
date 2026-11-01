@@ -1,0 +1,38 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into netgear-agent by
+# `apk_plugin_runner::__declare_manifest!("agent.toml")` in src/agent.rs, before
+# `serve` (apkaudio_contracts::embedded_manifest!, ROAD-3472). Not read at run
+# time: the image carries the binary, not this file. `--once` runs bare and
+# declares nothing.
+
+[agent]
+name = "netgear"
+kind = "vendor"
+title = "Netgear M4350 switch tables"
+status = "live"
+summary = "One agent per switch (--host): logs in to the switch's REST API every interval, reads its port, PoE and neighbour tables and publishes each retained under …/netgear/Device/{device id}/."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8204 INSIDE THE CONTAINER: this
+# plugin runs on `plugin-bridge` networking, so its loopback is the
+# container's own and NODE.BareMetal's supervisor on the host cannot reach it —
+# it reads `unknown` there until the plugin moves to host networking or the
+# port is published. ONE CONTAINER PER SWITCH: on bridge networking each
+# container has its own network namespace and so its own loopback, and a
+# second switch's container binds its own 127.0.0.1:8204 without colliding.
+# (Moved to host networking, a second instance's bind would fail and it would
+# read `unknown`; it would then need APK_TELEMETRY_PORT.)
+# `running` until the switch first answers, `serving` after. A packet is one
+# HTTP response from the switch, whatever its status code — the login and
+# every table read (src/api.rs, read_body); a connect that fails or times out
+# is not. APK_TELEMETRY_PORT moves it; 0 turns it off.
+port = 8204
+
+[config]
+# The keys of config.ini's [netgear] that code reads: `raise`, by
+# apk-plugin-runner (module_raise). Two are counted in `unread_config_keys`
+# (2): `enabled`, read by nothing, and `topic_publish`, read by no Rust code —
+# the DataBus shell's bus-ledger.js lifts it off the retained config.
+reads = ["raise"]

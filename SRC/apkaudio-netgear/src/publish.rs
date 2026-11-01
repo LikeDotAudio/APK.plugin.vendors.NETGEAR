@@ -186,6 +186,21 @@ mod tests {
     use super::*;
     use apkaudio_contracts::topics::{parse, ParsedTopic};
 
+    /// The manifest netgear-agent compiles in parses, declares the loopback
+    /// port and lists every key of config.ini's [netgear] that code reads
+    /// (ROAD-3472).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "netgear");
+        assert_eq!(manifest.telemetry_port, 8204);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["netgear"].as_object().unwrap().keys().map(String::as_str).collect();
+        // 2 = `enabled` (read by nothing) and `topic_publish` (read by the
+        // shell's bus-ledger.js, by no Rust code) — see agent.toml [config].
+        assert_eq!(manifest.unread_config_keys(keys), Some(2), "a [netgear] key nothing reads");
+    }
+
     /// The claim PLAN-365.01 turned on: no contracts change is needed, because
     /// the grammar already parses this. If this ever fails, a family really
     /// does have to be declared and step 1 of that plan is back.

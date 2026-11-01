@@ -128,13 +128,16 @@ fn credentials() -> Result<(String, String), String> {
 /// contract's paced backoff, not a fixed sleep.
 fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
     let text = format!("{why} — set it in the environment the stack is brought up from, then up-stack this plugin");
+    // A fault this agent waits out rather than returns from: `failed` on the
+    // loopback for as long as it waits (ROAD-3472).
+    apk_plugin_runner::loopback::fatal(why.to_string());
     match AgentReport::unavailable(publish::PROTO, &text).and_then(|report| report.publications()) {
         Ok(publications) => {
             // The house session (unique id, broker credentials, paced backoff
             // on the drain thread) — no will: the runner holds that one.
             let client = Session::new(publish::PROTO, "unavailable").to(broker, broker_port).capacity(16).spawn_drained();
             for (topic, payload, retain) in publications {
-                let _ = client.publish(topic, QoS::AtLeastOnce, retain, payload);
+                apk_plugin_runner::loopback::published(client.publish(topic, QoS::AtLeastOnce, retain, payload).is_ok());
             }
         }
         Err(e) => eprintln!("❌ [NETGEAR] cannot build the unavailable report: {e}"),
@@ -184,6 +187,10 @@ fn main() {
         run(cli, &broker, port);
         return;
     }
+    // The manifest compiled in (ROAD-3472): the runner serves `GET /status` /
+    // `GET /telemetry` on 127.0.0.1:8204 — `running` until the switch first
+    // answers, `serving` after.
+    apk_plugin_runner::__declare_manifest!("agent.toml");
     apk_plugin_runner::serve(
         apk_plugin_runner::Plugin {
             token: "netgear",
@@ -280,6 +287,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         apk_plugin_runner::tick();
         if let Err(other) = poll_once(&client, &cli.host, &device, &identity, &username, &password) {
             eprintln!("🔁 [NETGEAR] {}: now answers as {other}, not {device} — exiting to rebind", cli.host);
+            apk_plugin_runner::loopback::fatal(format!("{} now answers as {other}, not {device}", cli.host));
             let _ = client.disconnect();
             std::thread::sleep(Duration::from_millis(500));
             std::process::exit(75);
@@ -368,7 +376,7 @@ fn poll_once(
 fn send(client: &Client, device: &str, leaf: &str, payload: Value) {
     match publish::device_topic(device, leaf) {
         Ok(topic) => {
-            let _ = client.publish(topic, QoS::AtLeastOnce, true, payload.to_string());
+            apk_plugin_runner::loopback::published(client.publish(topic, QoS::AtLeastOnce, true, payload.to_string()).is_ok());
         }
         Err(e) => eprintln!("❌ [NETGEAR] cannot address {device}/{leaf}: {e}"),
     }

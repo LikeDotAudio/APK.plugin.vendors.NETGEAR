@@ -168,6 +168,9 @@ fn read_body(
         Err(ureq::Error::Status(_, response)) => response,
         Err(err) => return Err(format!("Failed to reach {} at {}: {}", path, host, err)),
     };
+    // TRAFFIC, counted for the loopback telemetry (ROAD-3472): the switch
+    // answered, whatever the status code. A connect that failed is not.
+    apk_plugin_runner::loopback::packet_received();
 
     response
         .into_string()

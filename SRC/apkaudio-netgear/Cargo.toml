@@ -27,7 +27,7 @@ edition = "2024"
 [dependencies]
 # The runner every plugin container is built on (PLAN-3316.01 step 7).
 apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.0" }
-apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", tag = "maclookup-v0.3.0" }
+apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", tag = "maclookup-v2.0.0" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a
 # handful of GETs does not justify pulling tokio and hyper into this workspace.

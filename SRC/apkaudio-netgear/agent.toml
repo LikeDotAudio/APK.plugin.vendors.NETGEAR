@@ -18,8 +18,8 @@ summary = "One agent per switch (--host): logs in to the switch's REST API every
 # GET /status and GET /telemetry on 127.0.0.1:8204 INSIDE THE CONTAINER: this
 # plugin runs on `plugin-bridge` networking, so its loopback is the
 # container's own and NODE.BareMetal's supervisor on the host cannot reach it —
-# it reads `unknown` there until the plugin moves to host networking or the
-# port is published. ONE CONTAINER PER SWITCH: on bridge networking each
+# it reads the counters in this plugin's own incoming/telemetry tick instead
+# (agent_supervision.serving_from_tick). ONE CONTAINER PER SWITCH: on bridge networking each
 # container has its own network namespace and so its own loopback, and a
 # second switch's container binds its own 127.0.0.1:8204 without colliding.
 # (Moved to host networking, a second instance's bind would fail and it would
@@ -32,7 +32,10 @@ port = 8204
 
 [config]
 # The keys of config.ini's [netgear] that code reads: `raise`, by
-# apk-plugin-runner (module_raise). Two are counted in `unread_config_keys`
-# (2): `enabled`, read by nothing, and `topic_publish`, read by no Rust code —
-# the DataBus shell's bus-ledger.js lifts it off the retained config.
-reads = ["raise"]
+# apk-plugin-runner (module_raise).
+# `enabled` by apk-plugin-runner (module_enabled, ROAD-3478): `false` idles the
+# process — no agent starts — and it reads stub / "disabled in config".
+# `topic_publish` is read by the SHELL, not by Rust: DataBus/ledger/bus-ledger.js
+# lifts it off the retained config, so it is listed and not counted as dead.
+# unread_config_keys == Some(0).
+reads = ["raise", "enabled", "topic_publish"]

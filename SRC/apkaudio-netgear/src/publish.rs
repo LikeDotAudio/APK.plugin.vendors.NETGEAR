@@ -196,9 +196,9 @@ mod tests {
         assert_eq!(manifest.telemetry_port, 8204);
         let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
         let keys: Vec<&str> = config["netgear"].as_object().unwrap().keys().map(String::as_str).collect();
-        // 2 = `enabled` (read by nothing) and `topic_publish` (read by the
-        // shell's bus-ledger.js, by no Rust code) — see agent.toml [config].
-        assert_eq!(manifest.unread_config_keys(keys), Some(2), "a [netgear] key nothing reads");
+        // `enabled` is read by apk-plugin-runner (module_enabled), `topic_publish`
+        // by the shell's bus-ledger.js — both listed in agent.toml [config].
+        assert_eq!(manifest.unread_config_keys(keys), Some(0), "every [netgear] key is read — `enabled` by the runner (module_enabled)");
     }
 
     /// The claim PLAN-365.01 turned on: no contracts change is needed, because

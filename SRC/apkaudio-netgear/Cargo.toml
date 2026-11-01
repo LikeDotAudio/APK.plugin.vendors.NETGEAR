@@ -1,6 +1,6 @@
 [package]
 name = "apkaudio-netgear"
-version = "0.2.0"
+version = "2.0.0"
 edition = "2024"
 # The bare-metal half of the Netgear switch manager. This crate is the ONLY
 # thing in the repository that authenticates to an M4350 and speaks its REST

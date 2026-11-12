@@ -140,7 +140,7 @@ fn say_unavailable(broker: &str, broker_port: u16, why: &str) -> ! {
                 apk_plugin_runner::loopback::published(client.publish(topic, QoS::AtLeastOnce, retain, payload).is_ok());
             }
         }
-        Err(e) => eprintln!("❌ [NETGEAR] cannot build the unavailable report: {e}"),
+        Err(e) => apk_plugin_runner::elog!(error, "❌ [NETGEAR] cannot build the unavailable report: {e}"),
     }
     loop {
         std::thread::sleep(Duration::from_secs(3600));
@@ -210,7 +210,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     // and the process waits rather than returning into a restart loop.
     if cli.host.trim().is_empty() {
         let why = "no switch to watch: --host is empty (set APK_NETGEAR_HOST)".to_string();
-        eprintln!("{}", serde_json::json!({ "error": why }));
+        apk_plugin_runner::elog!(error, "{}", serde_json::json!({ "error": why }));
         if cli.once {
             std::process::exit(1);
         }
@@ -220,7 +220,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
     let (username, password) = match credentials() {
         Ok(pair) => pair,
         Err(why) => {
-            eprintln!("{}", serde_json::json!({ "error": why }));
+            apk_plugin_runner::elog!(error, "{}", serde_json::json!({ "error": why }));
             if cli.once {
                 std::process::exit(1);
             }
@@ -246,7 +246,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         match identify(&cli.host, &username, &password) {
             Ok(identity) => break identity,
             Err(why) => {
-                eprintln!("❌ [NETGEAR] {}: {why}", cli.host);
+                apk_plugin_runner::elog!(error, "❌ [NETGEAR] {}: {why}", cli.host);
                 let client = locating.get_or_insert_with(|| {
                     Session::new(publish::PROTO, "locate").to(broker, broker_port).capacity(8).spawn_drained()
                 });
@@ -286,7 +286,7 @@ fn run(cli: Cli, broker: &str, broker_port: u16) {
         // APK_PLUGIN_STALL_SECS exits 75 and compose restarts the container.
         apk_plugin_runner::tick();
         if let Err(other) = poll_once(&client, &cli.host, &device, &identity, &username, &password) {
-            eprintln!("🔁 [NETGEAR] {}: now answers as {other}, not {device} — exiting to rebind", cli.host);
+            apk_plugin_runner::elog!(warn, "🔁 [NETGEAR] {}: now answers as {other}, not {device} — exiting to rebind", cli.host);
             apk_plugin_runner::loopback::fatal(format!("{} now answers as {other}, not {device}", cli.host));
             let _ = client.disconnect();
             std::thread::sleep(Duration::from_millis(500));
@@ -336,7 +336,7 @@ fn poll_once(
     let session = match api::Client::login(host, username, password) {
         Ok(session) => session,
         Err(why) => {
-            eprintln!("❌ [NETGEAR] {host}: {why}");
+            apk_plugin_runner::elog!(error, "❌ [NETGEAR] {host}: {why}");
             send(client, device, "state", publish::unreachable(host, device, at, &why));
             return Ok(());
         }
@@ -359,7 +359,7 @@ fn poll_once(
                 send(client, device, read.leaf, publish::envelope(host, device, read.leaf, at, body));
                 published.push(read.leaf);
             }
-            Err(why) => eprintln!("⚠️  [NETGEAR] {host} {}: {why}", read.leaf),
+            Err(why) => apk_plugin_runner::elog!(warn, "⚠️  [NETGEAR] {host} {}: {why}", read.leaf),
         }
     }
 
@@ -378,6 +378,6 @@ fn send(client: &Client, device: &str, leaf: &str, payload: Value) {
         Ok(topic) => {
             apk_plugin_runner::loopback::published(client.publish(topic, QoS::AtLeastOnce, true, payload.to_string()).is_ok());
         }
-        Err(e) => eprintln!("❌ [NETGEAR] cannot address {device}/{leaf}: {e}"),
+        Err(e) => apk_plugin_runner::elog!(error, "❌ [NETGEAR] cannot address {device}/{leaf}: {e}"),
     }
 }

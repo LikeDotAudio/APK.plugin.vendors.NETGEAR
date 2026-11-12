@@ -55,5 +55,12 @@ Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-netgea
 - **Display contract runs standalone** — `tests/fixtures/os/switch-bus.js` is a copy of the OS file: `leaves_are_read_by_the_display` uses the root's `switch-bus.js` in the monorepo and FAILS if its `OS.SWITCH_BUS_READS` drifts from the fixture's, and uses the fixture alone in a standalone build. Verified: workspace and standalone clean-copy `cargo test` 18 + 1 pass; a deliberately drifted fixture fails with the drift message.
 - **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/apkaudio-netgear/Cargo.toml` takes the SDK at `tag = "sdk-v0.9"`; `.github/workflows/ci.yml` calls `plugin-ci.yml@sdk-v0.9`; LIB.MAC_LOOKUP at `maclookup-v0.3.0` (each released on `sdk-v0.9`). Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC/apkaudio-netgear` — 19 pass; one `apkaudio-contracts` in the lock.
 
+## Delivered 2026-11-11 – 2026-11-12
+
+From this repository's own commits (the commit message is the record):
+
+- pin sdk-v2.4 and the providers re-released on it (ROAD-3731: contracts 2.4.0 published) (`28bbb53`)
+- ROAD-3731: error/warn prints go through apk_plugin_runner::elog! (8 lines) so they reach System/Log/<token>/<level> (`ee56142`)
+
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.

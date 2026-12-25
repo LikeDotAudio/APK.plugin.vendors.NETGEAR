@@ -68,4 +68,33 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Health check | `apk-plugin-health` reads the file the tick writes | `DISCOVERY.Engine/Docker/plugin-base.yml` |
 | Loopback telemetry | `GET /status` and `GET /telemetry` on `127.0.0.1:8204`; `APK_TELEMETRY_PORT` moves it, `0` turns it off | `SRC` `agent.toml` `[telemetry]`, `DISCOVERY.Engine/SRC/RUNNER/src/loopback.rs:53` |
 
+## Additions from the line-by-line audit
+
+Paths follow the convention at the top of this page.
+
+### Bus documents
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Verdict envelope | `state` has `source` = `apkaudio-netgear`, `reachable`, and `published` or `error`; vendor bodies QoS 1, retained; leaf list `LEAVES` | `src/publish.rs:98`, `:142-180` |
+| `netgear.device/1` | `schema`, `name`, `model`, `serial`, `mac`, `firmware`, `uptime`, `poe_capable`, `cpu_percent`, `memory_percent`, `temperatures[{sensor, c}]`, `fans[{fan, rpm, duty_percent}]` | `src/translate.rs:110-122` |
+| `netgear.poe/1`, `netgear.neighbors/1` | port and neighbor rows | `src/translate.rs:133-163` |
+
+### Process and CLI
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Agent | `--interval` 30; exit code 75 when the identity changes; idles and reports unavailable when not configured; clears the retired location view; has a built-in default user name | `src/agent.rs:105`, `:129`, `:263-267`, `:293` |
+| `netgear-cli` | `port-status` uses `?indexPage=1&pageSize=200`, `neighbors` `pageSize=9999`; `set --endpoint E --data JSON`; `login` prints the first 16 characters of the session token | `src/main.rs:112-121`, `:176-179` |
+| Test switch | `stub_switch --port --password` | `examples/stub_switch.rs:35-90` |
+| Compose | profile `switches`; command `netgear-agent --host ${APK_NETGEAR_HOST}` | `Docker/docker-compose.yml` |
+
+## Audit coverage
+
+**Read line by line** (17 files): `.gitignore`, `Docker/docker-compose.yml`, `SRC/apkaudio-netgear/Cargo.toml`, `SRC/apkaudio-netgear/agent.toml`, `SRC/apkaudio-netgear/config.ini`, `SRC/apkaudio-netgear/examples/stub_switch.rs`, `SRC/apkaudio-netgear/src/agent.rs`, `SRC/apkaudio-netgear/src/api.rs`, `SRC/apkaudio-netgear/src/lib.rs`, `SRC/apkaudio-netgear/src/main.rs`, `SRC/apkaudio-netgear/src/publish.rs`, `SRC/apkaudio-netgear/src/self_test.rs`, `SRC/apkaudio-netgear/src/translate.rs`, `SRC/apkaudio-netgear/tests/fixtures/m4350/device.apk.json`, `SRC/apkaudio-netgear/tests/fixtures/m4350/swcfg_poe.json`, `SRC/apkaudio-netgear/tests/fixtures/os/switch-bus.js`, `SRC/apkaudio-netgear/tests/fixtures/osapi_cli_contract.json`.
+
+Limit of that reading: blank lines, comment-only `//` lines, lines that hold only a closing bracket, and inline `#[cfg(test)]` modules were left out. A line was cut at 300 characters.
+
+**Not read:** `.github/workflows/ci.yml`, `SRC/apkaudio-netgear/tests/fixtures/m4350/device_info.json`, `SRC/apkaudio-netgear/tests/fixtures/m4350/neighbor.json`, `SRC/apkaudio-netgear/tests/fixtures/m4350/neighbors.apk.json`, `SRC/apkaudio-netgear/tests/fixtures/m4350/poe.apk.json`.
+
 *Part of APK.audio. MIT Licence.*
